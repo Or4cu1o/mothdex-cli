@@ -161,11 +161,11 @@ func fileLayer(o Options) (map[string]any, []string, error) {
 		return map[string]any{}, nil, nil
 	}
 	if err != nil {
-		return nil, nil, &Error{Kind: KindUnreadable, Source: SourceFile, Reason: "cannot read " + o.File, Err: err}
+		return nil, nil, &Error{Kind: KindUnreadable, FileOperation: FileRead, Source: SourceFile, Reason: "cannot read the config file", Err: err}
 	}
 	flat, err := parseYAML(data)
 	if err != nil {
-		return nil, nil, &Error{Kind: KindUnreadable, Source: SourceFile, Reason: "invalid YAML in " + o.File, Err: err}
+		return nil, nil, &Error{Kind: KindUnreadable, FileOperation: FileParse, Source: SourceFile, Reason: "invalid YAML in the config file", Err: err}
 	}
 	return filterFile(flat)
 }

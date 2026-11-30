@@ -115,12 +115,20 @@ type Error struct {
     Kind       Kind          // see the tables below
     Op         string        // "search", "entry", ...
     HTTPStatus int           // 0 for transport errors
+    Host       string        // unrelated untrusted_redirect target hostname only; lower-case ASCII, no port/userinfo/path/query; suppressed for equal/subdomain/parent/sibling of the configured API host
     Code       string        // upstream info.error when it is a code (§3.1), "" for the old form and transport errors
     Message    string        // upstream info.message (or info.error in the old form) or transport text; untrusted (§3.3)
     RetryAfter time.Duration // only for KindRateLimited, 0 if unknown
     Err        error         // wrapped cause
 }
 ```
+
+`Host` is empty for every other kind. Relative redirect Locations resolve against the request URL; malformed
+Locations or hostnames outside `^[a-z0-9.:-]{1,253}$` leave it empty. Compare DNS names after lowercasing and removing
+trailing dots, and IP literals by parsed equality (no zones). A DNS parent used to suppress siblings must have at
+least two nonempty labels. If the configured API host is an IP literal, target metadata is limited to DNS names
+whose final label contains a letter; numeric-looking targets are suppressed. The API host privacy rule also applies to the default
+API; related redirects and invalid hostnames use a generic message without the hostname. Callers never parse `Message` for a host.
 
 Upstream sends error codes since cavv-dev/mothdex-api `7a87af9` (2026-11-21; API docs "Error codes"): `info.error` is
 a machine code and `info.message` the human text, for example

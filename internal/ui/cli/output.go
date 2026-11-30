@@ -208,6 +208,9 @@ func (p *printer) writeJSON(command string, data any, err error) error {
 func englishMessage(e *app.Error) string {
 	if e.Message == "" || e.Message == e.Code || (e.Kind != 0 && e.Message == e.Kind.String()) {
 		key := "errors." + e.Code + ".message"
+		if k, ok := e.Args["message_key"].(string); ok {
+			key = k
+		}
 		if tr := englishErrors(); tr != nil && tr.Has(key) {
 			if message := tr.T(key, errorArgs(e)); !unfilled(message) {
 				return app.SanitizeText(message)

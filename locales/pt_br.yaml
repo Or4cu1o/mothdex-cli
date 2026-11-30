@@ -10,12 +10,26 @@ errors:
     message: 'Não foi possível concluir a atualização.'
     hint: 'Reinstale com o comando oficial: {install_command}'
   usage:
+    unknown_setting: 'Configuração desconhecida: {key}.'
     message: 'Uso inválido: {detail}'
     hint: 'Execute "mothdex {command} --help".'
   invalid_config:
+    file_read_message: 'Não foi possível ler o arquivo de configuração.'
+    file_read_hint: 'Confira as permissões do arquivo de configuração e tente novamente.'
+    file_parse_message: 'O arquivo de configuração contém YAML inválido.'
+    file_parse_hint: 'Corrija a sintaxe YAML e tente novamente. O arquivo existente foi mantido intacto.'
+    file_write_message: 'Não foi possível gravar o arquivo de configuração.'
+    file_write_hint: 'Confira as permissões da pasta e o espaço livre e tente novamente.'
+    newer_schema_message: 'O arquivo de configuração exige uma versão mais recente do Mothdex.'
+    newer_schema_hint: 'Mantenha este arquivo. Atualize o Mothdex com o instalador oficial: {install_command}'
+    repair_warning: 'O arquivo de configuração é inválido; usando os padrões neste comando.'
+    newer_schema_warning: 'O arquivo de configuração exige um Mothdex mais recente; usando os padrões neste comando. Mantenha o arquivo e atualize o Mothdex.'
+    file_message: 'Não foi possível ler, interpretar ou gravar o arquivo de configuração.'
+    file_hint: 'Confira as permissões e a sintaxe YAML do arquivo de configuração e tente novamente.'
     message: 'Configuração inválida {key}={value} (origem: {source}).'
     hint: 'Execute "mothdex config reset {key}".'
   invalid_request:
+    generic_message: 'O servidor recusou a requisição.'
     message: 'Requisição inválida: {detail}.'
     hint: 'Confira o slug, os filtros e os valores informados.'
   confirmation_required:
@@ -42,6 +56,7 @@ errors:
     message: 'O servidor pediu para diminuirmos o ritmo.'
     hint: 'Aguarde {retry_after} e tente de novo.'
   upstream:
+    generic_message: 'O servidor não conseguiu concluir a requisição.'
     message: 'O servidor teve um problema (HTTP {status}).'
     hint: 'Tente de novo em alguns minutos.'
   api_incompatible:
@@ -51,6 +66,7 @@ errors:
     message: 'Download recusado de {host}.'
     hint: 'Só {allowed} é confiável.'
   untrusted_redirect:
+    generic_message: 'O servidor redirecionou para um endereço não confiável.'
     message: 'O servidor redirecionou para {host}, que não é confiável.'
     hint: 'Nada foi enviado para lá. Tente de novo mais tarde; se persistir, relate o problema.'
   size_mismatch:

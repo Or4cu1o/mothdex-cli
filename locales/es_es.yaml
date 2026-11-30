@@ -10,12 +10,26 @@ errors:
     message: 'No se pudo completar la actualización.'
     hint: 'Reinstala con el comando oficial: {install_command}'
   usage:
+    unknown_setting: 'Ajuste desconocido: {key}.'
     message: 'Uso no válido: {detail}'
     hint: 'Ejecuta "mothdex {command} --help".'
   invalid_config:
+    file_read_message: 'No se pudo leer el archivo de configuración.'
+    file_read_hint: 'Comprueba los permisos del archivo de configuración e inténtalo de nuevo.'
+    file_parse_message: 'El archivo de configuración contiene YAML no válido.'
+    file_parse_hint: 'Corrige la sintaxis YAML e inténtalo de nuevo. El archivo existente se mantuvo intacto.'
+    file_write_message: 'No se pudo escribir el archivo de configuración.'
+    file_write_hint: 'Comprueba los permisos de la carpeta y el espacio libre e inténtalo de nuevo.'
+    newer_schema_message: 'El archivo de configuración necesita una versión más reciente de Mothdex.'
+    newer_schema_hint: 'Conserva este archivo. Actualiza Mothdex con el instalador oficial: {install_command}'
+    repair_warning: 'El archivo de configuración no es válido; se usan los valores predeterminados para este comando.'
+    newer_schema_warning: 'El archivo de configuración necesita un Mothdex más reciente; se usan los valores predeterminados para este comando. Conserva el archivo y actualiza Mothdex.'
+    file_message: 'No se pudo leer, interpretar o escribir el archivo de configuración.'
+    file_hint: 'Comprueba los permisos y la sintaxis YAML del archivo de configuración e inténtalo de nuevo.'
     message: 'Ajuste no válido {key}={value} (origen: {source}).'
     hint: 'Ejecuta "mothdex config reset {key}".'
   invalid_request:
+    generic_message: 'El servidor rechazó la solicitud.'
     message: 'Solicitud no válida: {detail}.'
     hint: 'Revisa el slug, los filtros y los valores indicados.'
   confirmation_required:
@@ -42,6 +56,7 @@ errors:
     message: 'El servidor nos pidió ir más despacio.'
     hint: 'Espera {retry_after} e inténtalo de nuevo.'
   upstream:
+    generic_message: 'El servidor no pudo completar la solicitud.'
     message: 'El servidor tuvo un problema (HTTP {status}).'
     hint: 'Inténtalo de nuevo en unos minutos.'
   api_incompatible:
@@ -51,6 +66,7 @@ errors:
     message: 'Se rechaza descargar desde {host}.'
     hint: 'Solo {allowed} es de confianza.'
   untrusted_redirect:
+    generic_message: 'El servidor redirigió a una dirección no confiable.'
     message: 'El servidor redirigió a {host}, que no es de confianza.'
     hint: 'No se envió nada allí. Inténtalo más tarde; si persiste, infórmalo.'
   size_mismatch:

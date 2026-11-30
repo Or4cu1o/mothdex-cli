@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Or4cu1o/mothdex-cli/internal/app"
@@ -146,5 +147,23 @@ func TestConfigFailureKeepsSharedErrorContext(t *testing.T) {
 	var ae *app.Error
 	if !errors.As(err, &ae) || ae.Args["source"] != "config set" || ae.Args["detail"] != cause.Reason || !errors.Is(err, cause) {
 		t.Fatalf("lost configuration context: %#v", err)
+	}
+}
+
+func TestRepairWarningsAreLocalized(t *testing.T) {
+	isolated(t)
+	for _, tc := range []struct{ body, want string }{
+		{"download: [", "O arquivo de configuração é inválido"},
+		{"version: 999\n", "exige um Mothdex mais recente"},
+	} {
+		file := writeConfig(t, tc.body)
+		s, err := Open(context.Background(), Options{ConfigFile: file, Repair: true, Lang: "pt_br"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		if !strings.Contains(strings.Join(s.Warnings, "\n"), tc.want) {
+			t.Fatalf("warnings=%v", s.Warnings)
+		}
 	}
 }

@@ -3,6 +3,10 @@ locale:
   name: '日本語'
   iso_code: 'ja-JP'
   status: 'best effort: only the keys below are translated; the rest falls back to en_us'
+errors:
+  untrusted_redirect:
+    message: 'サーバーは信頼されていない {host} にリダイレクトしました。'
+    generic_message: 'サーバーは信頼されていないアドレスにリダイレクトしました。'
 ui:
   storage:
     rom_root_in_ram: 'ゲームフォルダーは RAM ディスク上にあります。再起動するとダウンロードしたゲームは失われます。'

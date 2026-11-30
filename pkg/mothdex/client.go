@@ -143,18 +143,18 @@ func (c *Client) send(ctx context.Context, op, method, path string, payload []by
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.logAttempt(op, method, path, 0, start)
-		return nil, transportError(ctx, op, err)
+		return nil, c.protectRedirect(transportError(ctx, op, err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// 304 is excluded: the client never sends conditional requests, so it cannot occur.
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.StatusCode != http.StatusNotModified {
 		c.logAttempt(op, method, path, resp.StatusCode, start) // a redirect that was not followed: no Location, or refused
-		return nil, &Error{Kind: KindUntrustedRedirect, Op: op, HTTPStatus: resp.StatusCode, Message: "unfollowed redirect"}
+		return nil, c.protectRedirect(&Error{Kind: KindUntrustedRedirect, Op: op, HTTPStatus: resp.StatusCode, Message: "unfollowed redirect", Host: resolvedRedirectHostname(req.URL, resp.Header.Get("Location"))})
 	}
 	body, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	c.logAttempt(op, method, path, resp.StatusCode, start)
 	if rerr != nil {
-		return nil, transportError(ctx, op, rerr)
+		return nil, c.protectRedirect(transportError(ctx, op, rerr))
 	}
 	if len(body) > maxBodyBytes {
 		return nil, &Error{Kind: KindDecode, Op: op, HTTPStatus: resp.StatusCode, Message: "response body over 16 MiB"}
@@ -195,7 +195,7 @@ func transportError(ctx context.Context, op string, err error) *Error {
 	}
 	var refused *refusedRedirect
 	if errors.Is(err, errRedirectRefused) && errors.As(err, &refused) { // before the network branch
-		return &Error{Kind: KindUntrustedRedirect, Op: op, Message: "redirect to " + refused.host + " refused", Err: errRedirectRefused}
+		return &Error{Kind: KindUntrustedRedirect, Op: op, Message: "redirect to " + refused.host + " refused", Host: refused.targetHost, Err: errRedirectRefused}
 	}
 	return &Error{Kind: KindNetwork, Op: op, Message: err.Error(), Err: err}
 }

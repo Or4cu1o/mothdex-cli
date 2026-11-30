@@ -98,7 +98,7 @@ func (r *runtime) logsLastCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			return r.logs(func(e logsEnv) (any, func(*printer), error) {
 				if tail < 0 || tail > maxTail {
-					return nil, nil, usageErr("logs", "%s", e.p.T("ui.logs.bad_tail", i18n.Args{"max": maxTail}))
+					return nil, nil, usageDetail("logs", "ui.logs.bad_tail", map[string]any{"max": maxTail})
 				}
 				id, ok := mlog.Last(e.options.Dir, e.current)
 				if !ok {
@@ -106,7 +106,7 @@ func (r *runtime) logsLastCmd() *cobra.Command {
 				}
 				lines, err := mlog.Lines(e.options.Dir, id, tail, e.options.Secrets...)
 				if err != nil {
-					return nil, nil, logsFailure(e, err)
+					return nil, nil, logsFailure(err)
 				}
 				return map[string]any{"session": id, "lines": lines}, func(p *printer) { printLines(p, lines) }, nil
 			})
@@ -157,11 +157,11 @@ func (r *runtime) logsShowCmd() *cobra.Command {
 					return showRef(e, id, ref)
 				}
 				if id == "" {
-					return nil, nil, usageErr("logs", "%s", e.p.T("ui.logs.need_target", nil))
+					return nil, nil, usageDetail("logs", "ui.logs.need_target", nil)
 				}
 				lines, err := mlog.Lines(e.options.Dir, id, 0, e.options.Secrets...)
 				if err != nil {
-					return nil, nil, logsFailure(e, err)
+					return nil, nil, logsFailure(err)
 				}
 				return map[string]any{"session": id, "lines": lines}, func(p *printer) { printLines(p, lines) }, nil
 			})
@@ -175,11 +175,11 @@ func (r *runtime) logsShowCmd() *cobra.Command {
 func showRef(e logsEnv, id, typed string) (any, func(*printer), error) {
 	ref, err := mlog.ParseRef(typed)
 	if err != nil {
-		return nil, nil, usageErr("logs", "%s", e.p.T("ui.logs.bad_ref", nil))
+		return nil, nil, usageDetail("logs", "ui.logs.bad_ref", nil)
 	}
 	matches, err := mlog.Find(e.options.Dir, id, ref, e.options.Secrets...)
 	if err != nil {
-		return nil, nil, logsFailure(e, err)
+		return nil, nil, logsFailure(err)
 	}
 	if len(matches) == 0 {
 		return nil, nil, logsNotFound("no session has the ref "+ref, "ui.logs.no_ref", i18n.Args{"ref": ref})
@@ -211,14 +211,14 @@ func logsNotFound(message, key string, args i18n.Args) *app.Error {
 }
 
 // logsFailure maps the errors of internal/log to the codes of the command line.
-func logsFailure(e logsEnv, err error) error {
+func logsFailure(err error) error {
 	switch {
 	case errors.Is(err, mlog.ErrSession):
-		return usageErr("logs", "%s", e.p.T("ui.logs.bad_session", nil))
+		return usageDetail("logs", "ui.logs.bad_session", nil)
 	case errors.Is(err, mlog.ErrOutDir):
-		return usageErr("logs", "%s", e.p.T("ui.logs.bad_folder", nil))
+		return usageDetail("logs", "ui.logs.bad_folder", nil)
 	case errors.Is(err, mlog.ErrSessions):
-		return usageErr("logs", "%s", e.p.T("ui.logs.bad_sessions", i18n.Args{"max": mlog.MaxBundleSessions}))
+		return usageDetail("logs", "ui.logs.bad_sessions", map[string]any{"max": mlog.MaxBundleSessions})
 	case errors.Is(err, context.Canceled):
 		return &app.Error{Code: app.CodeCanceled, Message: "canceled", Cause: err}
 	}
@@ -256,9 +256,9 @@ func (r *runtime) logsOpenCmd() *cobra.Command {
 // openFailure keeps the cause for the log. Without a graphical session it is a usage mistake, as
 // the contract says; anything else is a failure of the machine.
 func openFailure(e logsEnv, err error) *app.Error {
-	message := e.p.T("ui.logs.cannot_open", i18n.Args{"path": clean(e.options.Dir)})
+	message := englishErrors().T("ui.logs.cannot_open", i18n.Args{"path": clean(e.options.Dir)})
 	if errors.Is(err, errNoDisplay) {
-		u := usageErr("logs", "%s", message)
+		u := usageDetail("logs", "ui.logs.cannot_open", map[string]any{"path": e.options.Dir})
 		u.Cause = err
 		return u
 	}
@@ -305,13 +305,13 @@ func (r *runtime) logsBundleCmd() *cobra.Command {
 			return r.logs(func(e logsEnv) (any, func(*printer), error) {
 				o := e.options
 				if sessions < 1 || sessions > mlog.MaxBundleSessions {
-					return nil, nil, logsFailure(e, mlog.ErrSessions)
+					return nil, nil, logsFailure(mlog.ErrSessions)
 				}
 				o.Sessions = sessions
 				if r.g.Output != "" {
 					abs, err := filepath.Abs(r.g.Output)
 					if err != nil {
-						return nil, nil, logsFailure(e, mlog.ErrOutDir)
+						return nil, nil, logsFailure(mlog.ErrOutDir)
 					}
 					o.OutDir = abs
 				}
@@ -320,7 +320,7 @@ func (r *runtime) logsBundleCmd() *cobra.Command {
 				}
 				res, err := mlog.Bundle(r.ctx, o)
 				if err != nil {
-					return nil, nil, logsFailure(e, err)
+					return nil, nil, logsFailure(err)
 				}
 				return res, func(p *printer) {
 					_, _ = fmt.Fprintln(p.out, clean(res.Path))

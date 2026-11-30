@@ -3,6 +3,10 @@ locale:
   name: 'हिन्दी'
   iso_code: 'hi-IN'
   status: 'best effort: only the keys below are translated; the rest falls back to en_us'
+errors:
+  untrusted_redirect:
+    message: 'सर्वर ने {host} पर रीडायरेक्ट किया, जो भरोसेमंद नहीं है।'
+    generic_message: 'सर्वर ने एक अविश्वसनीय पते पर रीडायरेक्ट किया।'
 ui:
   storage:
     rom_root_in_ram: 'गेम फ़ोल्डर RAM डिस्क पर है: रीबूट करने पर डाउनलोड किए गए गेम खो जाएंगे।'

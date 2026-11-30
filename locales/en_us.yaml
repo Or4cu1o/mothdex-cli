@@ -10,12 +10,26 @@ errors:
     message: 'The update could not be completed.'
     hint: 'Reinstall with the official command: {install_command}'
   usage:
+    unknown_setting: 'Unknown setting: {key}.'
     message: 'Invalid usage: {detail}'
     hint: 'Run "mothdex {command} --help".'
   invalid_config:
+    file_read_message: 'The configuration file could not be read.'
+    file_read_hint: 'Check the configuration file permissions, then try again.'
+    file_parse_message: 'The configuration file contains invalid YAML.'
+    file_parse_hint: 'Fix the YAML syntax and try again. The existing file was left unchanged.'
+    file_write_message: 'The configuration file could not be written.'
+    file_write_hint: 'Check folder permissions and free space, then try again.'
+    newer_schema_message: 'The configuration file requires a newer version of Mothdex.'
+    newer_schema_hint: 'Keep this file. Update Mothdex using the official installer: {install_command}'
+    repair_warning: 'The configuration file is invalid; using defaults for this command.'
+    newer_schema_warning: 'The configuration file requires a newer Mothdex; using defaults for this command. Keep the file and update Mothdex.'
+    file_message: 'The configuration file could not be read, parsed or written.'
+    file_hint: 'Check the configuration file permissions and YAML syntax, then try again.'
     message: 'Invalid setting {key}={value} (from {source}).'
     hint: 'Run "mothdex config reset {key}".'
   invalid_request:
+    generic_message: 'The server rejected the request.'
     message: 'Invalid request: {detail}.'
     hint: 'Check the slug, filters and values you passed.'
   confirmation_required:
@@ -42,6 +56,7 @@ errors:
     message: 'The server asked us to slow down.'
     hint: 'Wait {retry_after} and try again.'
   upstream:
+    generic_message: 'The server could not complete the request.'
     message: 'The server had a problem (HTTP {status}).'
     hint: 'Try again in a few minutes.'
   api_incompatible:
@@ -51,6 +66,7 @@ errors:
     message: 'Refusing to download from {host}.'
     hint: 'Only {allowed} is trusted.'
   untrusted_redirect:
+    generic_message: 'The server redirected to an untrusted address.'
     message: 'The server redirected to {host}, which is not trusted.'
     hint: 'Nothing was sent there. Try again later; if it persists, report it.'
   size_mismatch:
