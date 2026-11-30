@@ -447,18 +447,18 @@ Check 'uninstall does not follow the junction' ((Test-Path (Join-Path $victim 'k
 
 
 # an entry the installer did not write: the notices folder is left exactly as it was
-$g8 = Join-Path $root 'g8'
-Invoke-Install @{ Version = 'v1.3.0'; BinDir = $g8 }
-$kept = Join-Path $g8 'mothdex-licenses\SDL2-zlib.txt'
+$nf = Join-Path $root 'notices-foreign'
+Invoke-Install @{ Version = 'v1.3.0'; BinDir = $nf }
+$kept = Join-Path $nf 'mothdex-licenses\SDL2-zlib.txt'
 (Get-Item $kept).IsReadOnly = $false
 Set-Content -Path $kept -Value 'old'
-Set-Content -Path (Join-Path $g8 'mothdex-licenses\notes.txt') -Value 'mine'
-Invoke-Install @{ Version = 'v1.3.0'; BinDir = $g8 }
+Set-Content -Path (Join-Path $nf 'mothdex-licenses\notes.txt') -Value 'mine'
+Invoke-Install @{ Version = 'v1.3.0'; BinDir = $nf }
 Check 'a foreign file: the reinstall completes and says the notices were not updated' ((-not $script:threw) -and ($script:output -match 'licence notices not updated'))
-Check 'a foreign file: no known notice is removed or replaced' (((Get-Content $kept) -eq 'old') -and (Test-Path (Join-Path $g8 'mothdex-licenses\NotoSans-OFL-1.1.txt')) -and (Test-Path (Join-Path $g8 'mothdex-licenses\notes.txt')))
-Check 'a foreign file: no staging folder left' (@(Get-ChildItem $g8 -Force -Filter '.mothdex-licenses.new.*').Count -eq 0)
-Remove-Item (Join-Path $g8 'mothdex-licenses\notes.txt')
-Invoke-Install @{ Version = 'v1.3.0'; BinDir = $g8 }
+Check 'a foreign file: no known notice is removed or replaced' (((Get-Content $kept) -eq 'old') -and (Test-Path (Join-Path $nf 'mothdex-licenses\NotoSans-OFL-1.1.txt')) -and (Test-Path (Join-Path $nf 'mothdex-licenses\notes.txt')))
+Check 'a foreign file: no staging folder left' (@(Get-ChildItem $nf -Force -Filter '.mothdex-licenses.new.*').Count -eq 0)
+Remove-Item (Join-Path $nf 'mothdex-licenses\notes.txt')
+Invoke-Install @{ Version = 'v1.3.0'; BinDir = $nf }
 Check 'a clean notices folder is replaced' ((Get-Content $kept -Raw).Trim() -cne 'old')
 
 # IC-4: a member name outside A-Za-z0-9._- is refused as unsafe, not only as unknown
