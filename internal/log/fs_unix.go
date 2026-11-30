@@ -70,6 +70,11 @@ func tryLock(f *os.File) (bool, error) {
 	return err == nil, err
 }
 
+// lockUnsupported reports a file system that refuses locks, as some network mounts do.
+func lockUnsupported(err error) bool {
+	return errors.Is(err, errors.ErrUnsupported) || errors.Is(err, unix.ENOLCK) || errors.Is(err, unix.ENOTSUP)
+}
+
 func unlock(f *os.File) {
 	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN) //nolint:gosec // a file descriptor fits an int
 }

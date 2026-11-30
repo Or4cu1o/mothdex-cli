@@ -203,7 +203,7 @@ func Clear(dir, current string) (Removed, error) {
 			if group.sub == SessionsDir && name == current+".log" {
 				continue
 			}
-			removed, err := removeIdle(filepath.Join(dir, group.sub, name))
+			removed, err := remover(group.pattern)(filepath.Join(dir, group.sub, name))
 			if err != nil {
 				errs = append(errs, err)
 			}

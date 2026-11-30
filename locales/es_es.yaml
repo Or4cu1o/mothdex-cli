@@ -100,6 +100,8 @@ ui:
     bundle_next: 'Paquete creado ({size}). Revísalo y adjúntalo a un informe de error; consulta mothdex help logs.'
     clear_ask: '¿Borrar las sesiones, los archivos de fallo y los paquetes de {path}? [s/N]'
     cleared: 'Borrados: {sessions} sesiones, {crashes} archivos de fallo, {bundles} paquetes.'
+    clear_partial: 'No se pudieron borrar algunos archivos de registro. Borrados: {sessions} sesiones, {crashes} archivos de fallo, {bundles} paquetes.'
+    clear_partial_hint: 'Revisa los permisos de los archivos en {path} y ejecuta mothdex logs clear de nuevo. --verbose muestra la causa.'
     column:
       session: 'Sesión'
       started: 'Inicio'

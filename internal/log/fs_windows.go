@@ -160,6 +160,12 @@ func tryLock(f *os.File) (bool, error) {
 	return err == nil, err
 }
 
+// lockUnsupported reports a volume that refuses locks, as some network shares do.
+func lockUnsupported(err error) bool {
+	return errors.Is(err, errors.ErrUnsupported) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) ||
+		errors.Is(err, windows.ERROR_INVALID_FUNCTION)
+}
+
 func unlock(f *os.File) {
 	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &windows.Overlapped{Offset: lockOffset})
 }

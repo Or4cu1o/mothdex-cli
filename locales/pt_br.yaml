@@ -100,6 +100,8 @@ ui:
     bundle_next: 'Pacote gravado ({size}). Revise e anexe a um relato de erro; veja mothdex help logs.'
     clear_ask: 'Apagar as sessões, os arquivos de crash e os pacotes em {path}? [s/N]'
     cleared: 'Apagados: {sessions} sessões, {crashes} arquivos de crash, {bundles} pacotes.'
+    clear_partial: 'Alguns arquivos de log não puderam ser apagados. Apagados: {sessions} sessões, {crashes} arquivos de crash, {bundles} pacotes.'
+    clear_partial_hint: 'Verifique as permissões dos arquivos em {path} e execute mothdex logs clear de novo. --verbose mostra a causa.'
     column:
       session: 'Sessão'
       started: 'Início'

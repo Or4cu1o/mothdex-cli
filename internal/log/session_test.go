@@ -322,6 +322,39 @@ func TestRetentionAndClearKeepRunningSessions(t *testing.T) {
 	}
 }
 
+func TestRetentionByLockError(t *testing.T) {
+	t.Cleanup(func() { lockCandidate = tryLock })
+	for name, tc := range map[string]struct {
+		err     error
+		removed bool
+	}{
+		"the file system has no locks": {fmt.Errorf("lock: %w", errors.ErrUnsupported), true},
+		"any other failure":            {errors.New("input/output error"), false},
+	} {
+		lockCandidate = func(*os.File) (bool, error) { return false, tc.err }
+		dir := logDir(t)
+		old := filepath.Join(dir, SessionsDir, "20260101-000000-cli-1.log")
+		plant(t, dir, SessionsDir, filepath.Base(old))
+		s := startAt(t, 0)
+		if err := s.Attach(AttachOptions{Dir: dir, Keep: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if exists(old) == tc.removed || !exists(s.SessionPath()) {
+			t.Errorf("%s: retention left old=%v", name, exists(old))
+		}
+		plant(t, dir, SessionsDir, filepath.Base(old))
+		plant(t, dir, CrashDir, "20260101-000000-cli-1.txt")
+		removed, err := Clear(dir, s.ID())
+		want := Removed{Crashes: 1} // crash files are never locked
+		if tc.removed {
+			want.Sessions = 1
+		}
+		if removed != want || (err == nil) != tc.removed || !exists(s.SessionPath()) {
+			t.Errorf("%s: Clear = %+v, %v", name, removed, err)
+		}
+	}
+}
+
 func TestASessionFileRemovedBeforeItIsHeldIsNotUsed(t *testing.T) {
 	dir := t.TempDir()
 	f, id, err := createNew(dir, "20261123-014700-cli-1", ".log")
@@ -333,7 +366,7 @@ func TestASessionFileRemovedBeforeItIsHeldIsNotUsed(t *testing.T) {
 	if removed, err := removeIdle(path); !removed || err != nil {
 		t.Fatalf("removeIdle of a file not held yet = %v, %v", removed, err)
 	}
-	if holdFile(f, path) {
+	if named, _ := holdFile(f, path); named {
 		t.Error("a deleted file was accepted as the session file")
 	}
 }
