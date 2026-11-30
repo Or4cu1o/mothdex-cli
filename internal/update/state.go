@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Or4cu1o/mothdex-cli/internal/app"
 )
 
 const stateName = ".mothdex-install.json"
@@ -43,13 +45,8 @@ type State struct {
 }
 
 // InstallCommand is the recovery command for this OS.
-func InstallCommand() string { return installCommand(runtime.GOOS) }
-func installCommand(goos string) string {
-	if goos == "windows" {
-		return "irm https://github.com/Or4cu1o/mothdex-cli/releases/latest/download/install.ps1 | iex"
-	}
-	return "curl -fsSL https://github.com/Or4cu1o/mothdex-cli/releases/latest/download/install.sh | sh"
-}
+func InstallCommand() string { return app.InstallCommand() }
+
 func target() string {
 	arch := runtime.GOARCH
 	if arch == "arm" {

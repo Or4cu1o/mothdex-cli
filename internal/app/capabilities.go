@@ -119,6 +119,7 @@ func ConfigError(err error) error {
 			e.Message = "The configuration file requires a newer version of Mothdex."
 			e.Args["message_key"] = "errors.invalid_config.newer_schema_message"
 			e.Args["hint_key"] = "errors.invalid_config.newer_schema_hint"
+			e.Args["install_command"] = InstallCommand()
 		}
 		if ce.Kind == config.KindUnknownKey {
 			e.Args["message_key"] = "errors.usage.unknown_setting"

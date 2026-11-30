@@ -21,7 +21,7 @@ errors:
     file_write_message: 'Não foi possível gravar o arquivo de configuração.'
     file_write_hint: 'Confira as permissões da pasta e o espaço livre e tente novamente.'
     newer_schema_message: 'O arquivo de configuração exige uma versão mais recente do Mothdex.'
-    newer_schema_hint: 'Mantenha este arquivo. Atualize o Mothdex com mothdex upgrade ou o instalador oficial e tente novamente.'
+    newer_schema_hint: 'Mantenha este arquivo. Atualize o Mothdex com o instalador oficial: {install_command}'
     repair_warning: 'O arquivo de configuração é inválido; usando os padrões neste comando.'
     newer_schema_warning: 'O arquivo de configuração exige um Mothdex mais recente; usando os padrões neste comando. Mantenha o arquivo e atualize o Mothdex.'
     file_message: 'Não foi possível ler, interpretar ou gravar o arquivo de configuração.'

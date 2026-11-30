@@ -21,7 +21,7 @@ errors:
     file_write_message: 'The configuration file could not be written.'
     file_write_hint: 'Check folder permissions and free space, then try again.'
     newer_schema_message: 'The configuration file requires a newer version of Mothdex.'
-    newer_schema_hint: 'Keep this file. Update Mothdex with mothdex upgrade or the official installer, then try again.'
+    newer_schema_hint: 'Keep this file. Update Mothdex using the official installer: {install_command}'
     repair_warning: 'The configuration file is invalid; using defaults for this command.'
     newer_schema_warning: 'The configuration file requires a newer Mothdex; using defaults for this command. Keep the file and update Mothdex.'
     file_message: 'The configuration file could not be read, parsed or written.'

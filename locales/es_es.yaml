@@ -21,7 +21,7 @@ errors:
     file_write_message: 'No se pudo escribir el archivo de configuración.'
     file_write_hint: 'Comprueba los permisos de la carpeta y el espacio libre e inténtalo de nuevo.'
     newer_schema_message: 'El archivo de configuración necesita una versión más reciente de Mothdex.'
-    newer_schema_hint: 'Conserva este archivo. Actualiza Mothdex con mothdex upgrade o el instalador oficial e inténtalo de nuevo.'
+    newer_schema_hint: 'Conserva este archivo. Actualiza Mothdex con el instalador oficial: {install_command}'
     repair_warning: 'El archivo de configuración no es válido; se usan los valores predeterminados para este comando.'
     newer_schema_warning: 'El archivo de configuración necesita un Mothdex más reciente; se usan los valores predeterminados para este comando. Conserva el archivo y actualiza Mothdex.'
     file_message: 'No se pudo leer, interpretar o escribir el archivo de configuración.'

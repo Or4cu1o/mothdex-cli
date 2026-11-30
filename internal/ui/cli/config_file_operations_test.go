@@ -12,6 +12,7 @@ import (
 	"github.com/Or4cu1o/mothdex-cli/internal/app"
 	"github.com/Or4cu1o/mothdex-cli/internal/config"
 	mlog "github.com/Or4cu1o/mothdex-cli/internal/log"
+	"github.com/Or4cu1o/mothdex-cli/internal/update"
 )
 
 func TestFiveConfigFileOriginsKeepOperationAndPrivacy(t *testing.T) {
@@ -89,14 +90,25 @@ func TestFiveConfigFileOriginsKeepOperationAndPrivacy(t *testing.T) {
 }
 
 func TestNewerConfigSchemaKeepsTheFile(t *testing.T) {
-	_, cause := config.Load(config.Options{File: "private.yaml", ReadFile: func(string) ([]byte, error) { return []byte("version: 999\n"), nil }})
+	file := filepath.Join(t.TempDir(), "private.yaml")
+	original := []byte("version: 999\n")
+	if err := os.WriteFile(file, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, cause := config.Load(config.Options{File: file})
 	e := asAppError(app.ConfigError(cause))
-	d, _ := helpDeps(t)
-	var human bytes.Buffer
-	d.Stderr = &human
-	p := newPrinter(d, &Globals{}, d.Translator("pt_br"))
-	p.renderError(e)
-	if e.Args["hint_key"] != "errors.invalid_config.newer_schema_hint" || !strings.Contains(human.String(), "Mantenha este arquivo") || strings.Contains(human.String(), "config reset") {
-		t.Fatal(human.String())
+	for _, locale := range []string{"en_us", "pt_br", "es_es", "ru_ru"} {
+		d, _ := helpDeps(t)
+		var human bytes.Buffer
+		d.Stderr = &human
+		p := newPrinter(d, &Globals{}, d.Translator(locale))
+		p.renderError(e)
+		if e.Args["hint_key"] != "errors.invalid_config.newer_schema_hint" || !strings.Contains(human.String(), update.InstallCommand()) || strings.Contains(human.String(), "config reset") || strings.Contains(human.String(), "mothdex upgrade") || strings.Contains(human.String(), "{install_command}") {
+			t.Fatal(human.String())
+		}
+	}
+	after, err := os.ReadFile(file) //nolint:gosec // Private configuration fixture under t.TempDir.
+	if err != nil || !bytes.Equal(after, original) {
+		t.Fatal("unsupported config file changed")
 	}
 }
