@@ -129,8 +129,9 @@ func (e *env) failureOf(err error) failure {
 	return f
 }
 
-// describe localizes an error from the service the way the CLI does: errors.<code>.message and
-// .hint, falling back to the service text when a placeholder has no value. Server text is cleaned.
+// describe localizes an error from the service the way the CLI does: the keys its Args message_key and hint_key
+// name, or else errors.<code>.message and .hint, falling back to the service text when a placeholder has no value.
+// Server text is cleaned.
 func (e *env) describe(ae *app.Error) failure {
 	logPath := e.logPath
 	if e.rep != nil && e.rep.LogPath() != "" {
@@ -140,15 +141,22 @@ func (e *env) describe(ae *app.Error) failure {
 	for k, v := range ae.Args {
 		args[k] = v
 	}
+	msgKey, hintKey := "errors."+ae.Code+".message", "errors."+ae.Code+".hint"
+	if k, ok := ae.Args["message_key"].(string); ok {
+		msgKey = k // a text more precise than the one of the code
+	}
+	if k, ok := ae.Args["hint_key"].(string); ok {
+		hintKey = k
+	}
 	msg := ae.Message
-	if key := "errors." + ae.Code + ".message"; e.t.Has(key) {
-		if m := e.t.T(key, args); !unfilled.MatchString(m) {
+	if e.t.Has(msgKey) {
+		if m := e.t.T(msgKey, args); !unfilled.MatchString(m) {
 			msg = m
 		}
 	}
 	hint := ""
-	if key := "errors." + ae.Code + ".hint"; e.t.Has(key) {
-		if h := e.t.T(key, args); !unfilled.MatchString(h) {
+	if e.t.Has(hintKey) {
+		if h := e.t.T(hintKey, args); !unfilled.MatchString(h) {
 			hint = h
 		}
 	}
