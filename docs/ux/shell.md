@@ -150,9 +150,10 @@ silently offers nothing for that position; it never prints errors while typing.
 
 ## 7. Help
 
-`help` lists commands in one column with a one-line summary each (i18n `help.<cmd>`); `help <cmd>` prints usage, flags
-and two examples, the same text as `mothdex <cmd> --help`. Until command help is translated, both are the English
-cobra help (D24, ui.md D2; translation is backlog).
+`help` lists commands in one column with a one-line summary each; `help <cmd>` prints usage, flags and examples, the
+same text as `mothdex <cmd> --help`. Both follow the interface language (D24, ui.md D2): the command and flag text
+(`ui.cli.help.*`, `ui.cli.flags.*`) is translated in en_us and pt_br and the other locales fall back to English; the
+summaries of the Shell's own commands are `ui.shell.help.*`.
 
 ## 8. Edge cases
 
