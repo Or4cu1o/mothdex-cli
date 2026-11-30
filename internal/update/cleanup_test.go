@@ -127,3 +127,64 @@ func TestCleanupOnlyStaleNumericTemporaryFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupStaleNoticeDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name, member    string
+		age             time.Duration
+		linked, removed bool
+	}{
+		{".mothdex-licenses.new.123", "README.md", 2 * time.Hour, false, true},
+		{".mothdex-licenses.old.123", "README.md", 2 * time.Hour, false, true},
+		{".mothdex-licenses.new.456", "README.md", time.Hour, false, false},
+		{".mothdex-licenses.old.456", "personal", 2 * time.Hour, false, false},
+		{".mothdex-licenses.new.789", "README.md", 2 * time.Hour, true, false},
+		{".mothdex-licenses.old.personal", "README.md", 2 * time.Hour, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, s := fixture(t)
+			now := time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC)
+			dir := filepath.Join(s.Dir, tc.name)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("keep if unsafe"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			member := filepath.Join(dir, tc.member)
+			if tc.linked {
+				if err := os.Remove(member); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(s.Dir, binaryName(false)), member); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			} else if err := os.WriteFile(member, []byte("fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			then := now.Add(-tc.age)
+			if err := os.Chtimes(dir, then, then); err != nil {
+				t.Fatal(err)
+			}
+			unlock, err := acquireLock(s.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanupOld(s.Dir, nil, now)
+			if _, err := os.Lstat(dir); err != nil {
+				t.Fatal("cleanup ignored held lock")
+			}
+			unlock()
+			cleanupOld(s.Dir, nil, now)
+			_, err = os.Lstat(dir)
+			if os.IsNotExist(err) != tc.removed {
+				t.Fatalf("removed=%v, err=%v", tc.removed, err)
+			}
+			if !tc.removed {
+				if _, err := os.Lstat(filepath.Join(dir, "README.md")); err != nil {
+					t.Fatal("partially removed unsafe folder")
+				}
+			}
+		})
+	}
+}

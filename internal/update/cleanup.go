@@ -11,6 +11,7 @@ import (
 )
 
 var temporaryName = regexp.MustCompile(`^\.mothdex-(write-probe|json)-[0-9]+$`)
+var noticeTemporaryName = regexp.MustCompile(`^\.mothdex-licenses\.(new|old)\.[0-9]+$`)
 var stagingName = regexp.MustCompile(`^\.mothdex-update-[0-9]+$`)
 var stagingMember = regexp.MustCompile(`^(?:mothdex(?:-gui)?(?:\.exe)?|SDL2\.dll|mothdex(?:-gui)?_[0-9A-Za-z.+_-]+\.(?:tar\.gz|zip))$`)
 var oldSuffix = regexp.MustCompile(`^(?:\.old(?:-[a-zA-Z0-9]+)?|\.failed)$`)
@@ -61,6 +62,12 @@ func cleanupOld(exeDir string, log *slog.Logger, now time.Time) {
 		if remove {
 			if err = os.Remove(path); err != nil && log != nil {
 				log.Debug("update cleanup retained file", "file", entry.Name())
+			}
+			continue
+		}
+		if noticeTemporaryName.MatchString(entry.Name()) && st.IsDir() && now.Sub(st.ModTime()) > time.Hour {
+			if err = removeNoticeDirectory(path); err != nil && log != nil {
+				log.Debug("update cleanup retained licence folder", "folder", entry.Name())
 			}
 			continue
 		}

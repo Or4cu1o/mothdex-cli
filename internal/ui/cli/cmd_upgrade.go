@@ -31,9 +31,6 @@ func (r *runtime) upgradeCmd() *cobra.Command {
 		if check && version != "" {
 			return usageErr("upgrade", "--check and --version cannot be combined")
 		}
-		if !check && !r.g.Force && (r.g.JSON || !r.canPrompt()) {
-			return &app.Error{Code: app.CodeConfirmationNeeded, Message: "upgrade needs confirmation or -f"}
-		}
 		return r.exec(func(ctx context.Context, s *Session) (outcome, error) {
 			u := s.Updater
 			if channel != "" {
@@ -48,6 +45,14 @@ func (r *runtime) upgradeCmd() *cobra.Command {
 			}
 			if u == nil {
 				return outcome{}, update.Unavailable("dev_build")
+			}
+			if !check {
+				if _, err := u.Managed(); err != nil {
+					return outcome{}, err
+				}
+				if !r.g.Force && (r.g.JSON || !r.canPrompt()) {
+					return outcome{}, &app.Error{Code: app.CodeConfirmationNeeded, Message: "upgrade needs confirmation or -f"}
+				}
 			}
 			data := upgradeData{Channel: channel}
 			if data.Channel == "" {

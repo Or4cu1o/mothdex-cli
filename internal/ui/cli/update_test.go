@@ -383,20 +383,68 @@ func TestUpgradeOptionErrorsKeepActionableHints(t *testing.T) {
 		want string
 	}{
 		{"confirmation", []string{"upgrade", "--json"}, "Add --force"},
-		{"usage", []string{"upgrade", "--channel", "invalid", "--json", "-f"}, `mothdex upgrade --help`},
+		{"usage", []string{"upgrade", "--channel", "invalid", "--json"}, `mothdex upgrade --help`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, _ := helpDeps(t)
 			var stdout, stderr bytes.Buffer
 			d.Stdout, d.Stderr = &stdout, &stderr
 			d.Open = func(context.Context, Globals) (*Session, error) {
-				return &Session{T: d.Translator("en_us"), NewUpdater: func(channel string) (*update.Updater, error) { return update.New(update.Options{Channel: channel}) }}, nil
+				exe := filepath.Join(t.TempDir(), "mothdex")
+				if goruntime.GOOS == "windows" {
+					exe += ".exe"
+				}
+				if err := os.WriteFile(exe, []byte("fixture"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				state := update.State{SchemaVersion: 1, Source: "installer", Installer: "install.sh", Target: goruntime.GOOS + "_" + goruntime.GOARCH, Profile: "generic", UpdatedBy: "installer", Dir: filepath.Dir(exe), Version: "1.0.0", InstalledAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:00Z"}
+				data, err := json.Marshal(state)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(filepath.Join(filepath.Dir(exe), ".mothdex-install.json"), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				u, err := update.New(update.Options{Exe: exe, Current: "1.0.0", Client: &http.Client{Transport: new(countingTransport)}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &Session{T: d.Translator("en_us"), Updater: u, NewUpdater: func(channel string) (*update.Updater, error) { return update.New(update.Options{Channel: channel}) }}, nil
 			}
 			if code := Execute(context.Background(), d, tc.args); code != 2 {
 				t.Fatalf("exit=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 			}
 			if !strings.Contains(stderr.String(), tc.want) {
 				t.Fatalf("missing next action %q: %s", tc.want, stderr.String())
+			}
+		})
+	}
+}
+
+func TestUpgradeUnmanagedBeforeConfirmation(t *testing.T) {
+	for _, args := range [][]string{{"upgrade", "--json"}, {"upgrade"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			d, _ := helpDeps(t)
+			var out bytes.Buffer
+			d.Stdout, d.Stderr = &out, &out
+			d.IsTerminal = func(any) bool { return false }
+			transport := new(countingTransport)
+			exe := filepath.Join(t.TempDir(), "mothdex")
+			if err := os.WriteFile(exe, []byte("fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			u, err := update.New(update.Options{Exe: exe, Current: "1.0.0", Client: &http.Client{Transport: transport}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Open = func(context.Context, Globals) (*Session, error) {
+				return &Session{T: d.Translator("en_us"), Updater: u}, nil
+			}
+			if code := Execute(context.Background(), d, args); code != 9 {
+				t.Fatalf("exit=%d: %s", code, out.String())
+			}
+			if !strings.Contains(out.String(), "update_unavailable") || strings.Contains(out.String(), "confirmation_required") || transport.calls.Load() != 0 {
+				t.Fatal(out.String())
 			}
 		})
 	}

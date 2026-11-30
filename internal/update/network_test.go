@@ -129,3 +129,31 @@ func TestRequestIdleTimeoutAndReset(t *testing.T) {
 		t.Fatalf("idle timer not reset: %d %v", timer.resets, err)
 	}
 }
+
+func TestCheckBodyCallerCancellation(t *testing.T) {
+	u, _ := fixture(t)
+	u.o.Channel = "beta"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	u.startTimer = func(time.Duration, func()) idleTimer { return &fakeIdleTimer{} }
+	u.o.Client = newClient(&http.Client{Transport: updateTransportFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/latest") {
+			return &http.Response{StatusCode: 302, Header: http.Header{"Location": {origin + "/tag/v2.0.0"}}, Body: http.NoBody, Request: r}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: cancelUpdateBody{cancel, r.Context()}, ContentLength: -1, Request: r}, nil
+	})})
+	_, err := u.Check(ctx, true)
+	errorCode(t, err, "canceled", "canceled")
+}
+
+type cancelUpdateBody struct {
+	cancel context.CancelFunc
+	ctx    context.Context
+}
+
+func (b cancelUpdateBody) Read([]byte) (int, error) {
+	b.cancel()
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+func (cancelUpdateBody) Close() error { return nil }

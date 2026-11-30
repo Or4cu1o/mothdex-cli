@@ -19,7 +19,7 @@ func failure(code, reason string, cause error) *app.Error {
 	case code == app.CodeUpdateUnavailable:
 		hint = "errors.update_unavailable.hint"
 	case code == app.CodeUpdateFailed && reason == "gui_missing":
-		hint = "errors.update_failed.hint"
+		hint = "update.gui_missing_hint"
 	}
 	e := &app.Error{Code: code, Message: message, Cause: cause, Args: map[string]any{
 		"reason": reason, "restored": true, "install_command": InstallCommand(),
