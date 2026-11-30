@@ -105,6 +105,9 @@ Removing a field or changing its meaning bumps the version.
   the `--alias` given to this run, or else the default names in order (`mdex`, then the fallback `mthd`). It adopts
   the first one that is **provably ours** (§4) and records it; no second link is created. Another provably-ours link
   stays, with a warning. A name that fails the test is foreign, as before.
+  - **With `--no-alias`** nothing is adopted: the state records `alias: ""`, and only after it is written are the
+    provably-ours links among the default names removed, as `--no-alias` removes a recorded one. A failed write
+    leaves them in place.
 - **Installs from 0.1.x** have no file. Running the one-line installer again creates it; until then `mothdex upgrade`
   reports `update_unavailable` (update.md §6).
 - **`internal/update`, after a successful swap and its check (update.md §4).** It sets `version`, `target`, `gui`,
@@ -157,6 +160,8 @@ The file never redirects a write. Upgrade writes only to the running binary's fo
   for `dir` and `path_file` is one of `~/.bashrc`, `~/.bash_profile` (bash login file on macOS), `~/.zshrc`, `~/.profile` or `~/.config/fish/config.fish` under the
   current `HOME`.
 - **Launcher:** only when the file still carries our marker (ports.md).
+- **Update lock:** `.mothdex-update.lock` (update.md §3), with or without a state, only when it is a regular file, never
+  a link or reparse point. It names nothing, so it is removed by its exact name.
 - **Without a valid state file** (0.1.x installs, a lost or invalid file; T-124), uninstall removes the binaries and
   only the one kind of thing it can prove: an alias among the candidate names (the `--alias` given to this run, or
   else `mdex` and `mthd`) that is provably ours, checked before `mothdex` is removed. Such a link would dangle once the
