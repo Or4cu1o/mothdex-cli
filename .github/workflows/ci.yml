@@ -27,6 +27,14 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
+      # the Windows files (build constraints) are only linted when GOOS says so; .golangci.yml already sets the gui tag
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        env:
+          GOOS: windows
+          CGO_ENABLED: "0"
+        with:
+          version: v2.15.0
+          skip-cache: true
       - run: go vet -tags gui ./cmd/mothdex-gui
       - name: shellcheck the release scripts
         run: |
@@ -51,6 +59,31 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -race ./...
+
+  # The files behind the gui build tag, which the test job above does not compile. Linux gets the distro SDL2 and must
+  # use it; on Windows no SDL2 is installed, so the tests that need it skip.
+  test-gui:
+    name: test gui (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install the distro SDL2
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-2.0-0
+          printf 'SDL_VIDEODRIVER=dummy\nGUI_REQUIRE_SDL=1\n' >> "$GITHUB_ENV"
+      - name: go test with the gui tag
+        run: go test -race -tags gui ./cmd/mothdex-gui/... ./internal/ui/gui/...
 
   # The release tools are pinned in their own modules (tools/*), which nothing else compiles, so a dependabot bump
   # there could break the next release unnoticed. Build them the way release.yml installs them (PR-31-sec).
