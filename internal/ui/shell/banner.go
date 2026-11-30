@@ -8,6 +8,7 @@ import (
 
 	"github.com/Or4cu1o/mothdex-cli/internal/app"
 	"github.com/Or4cu1o/mothdex-cli/internal/i18n"
+	"github.com/Or4cu1o/mothdex-cli/internal/ui/cli"
 )
 
 // banner prints the one-line welcome (shell.md section 2). Offline it says `offline` instead of the
@@ -51,8 +52,9 @@ func (s *Shell) help(ctx context.Context, args []string) int {
 			}
 		}
 	}
-	if _, ok := findCommand(s.o.Runner.Commands(), name); ok {
-		return s.exec(ctx, func(c context.Context) int { return s.o.Runner.Run(c, []string{name, "--help"}) })
+	if cmd, ok := findCommand(s.o.Runner.Commands(), name); ok {
+		line := commandPath(cmd, args[1:])
+		return s.exec(ctx, func(c context.Context) int { return s.o.Runner.Run(c, append(line, "--help")) })
 	}
 	for _, m := range metaHelp {
 		if m.key == name || strings.Fields(m.shown)[0] == name {
@@ -61,6 +63,20 @@ func (s *Shell) help(ctx context.Context, args []string) int {
 		}
 	}
 	return s.unknown(name)
+}
+
+// commandPath is cmd and the subcommands of it that words name, in order. It stops at the first word that names none,
+// so nothing the person typed reaches the runner but names of commands.
+func commandPath(cmd cli.CommandInfo, words []string) []string {
+	path := []string{cmd.Name}
+	for _, word := range words {
+		sub, ok := findCommand(cmd.Subs, word)
+		if !ok {
+			break
+		}
+		cmd, path = sub, append(path, word)
+	}
+	return path
 }
 
 func (s *Shell) helpList() {
