@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Or4cu1o/mothdex-cli/internal/app"
 	"github.com/Or4cu1o/mothdex-cli/internal/ui/gui/sdl"
 )
 
@@ -31,6 +32,26 @@ func runProbe(driver string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "probe ok: %d SDL2 functions, SDL %s\n", len(rep.Functions), rep.Version)
 	return exitOK
+}
+
+// The error codes of exit 8 (docs/contracts/cli/gui.md section 5). They are the GUI's own: the CLI never exits 8.
+// Each has errors.<code>.message and .hint in the locales.
+const (
+	codeSDLUnavailable = "sdl_unavailable" // SDL2 is not there, or is one this program cannot use
+	codeNoDisplay      = "no_display"      // SDL2 is there and could not open the window on a screen
+)
+
+// startFailureCode is the error code of a start that ends with the exit code exit because of err.
+func startFailureCode(exit int, err error) string {
+	if exit != exitSDL {
+		return app.CodeInternal
+	}
+	for _, e := range []error{sdl.ErrNotFound, sdl.ErrSearchPath, sdl.ErrIncompatible, sdl.ErrTooOld} {
+		if errors.Is(err, e) {
+			return codeSDLUnavailable
+		}
+	}
+	return codeNoDisplay
 }
 
 // sdlExitCode maps an SDL error to the exit codes of the contract: 8 for a missing or old SDL2 or no display,

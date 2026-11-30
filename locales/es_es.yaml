@@ -97,6 +97,12 @@ errors:
   internal:
     message: 'Error inesperado.'
     hint: 'Los detalles están en {log_path}. Por favor, infórmalo.'
+  sdl_unavailable:
+    message: 'No se encuentra SDL2 o no se puede usar.'
+    hint: 'Instala SDL2 {version} o posterior con tu sistema (en Windows, reinstala mothdex: incluye SDL2.dll), o usa "mothdex tui".'
+  no_display:
+    message: 'No hay pantalla donde abrir la ventana.'
+    hint: 'Ábrelo desde tu frontend o una sesión gráfica, pasa --driver, o usa "mothdex tui".'
 ui:
   logs:
     code: 'código'

@@ -97,6 +97,12 @@ errors:
   internal:
     message: 'Unexpected error.'
     hint: 'Details are in {log_path}. Please report it.'
+  sdl_unavailable:
+    message: 'SDL2 is missing or cannot be used.'
+    hint: 'Install SDL2 {version} or newer with your system (on Windows, reinstall mothdex: it ships SDL2.dll), or use "mothdex tui".'
+  no_display:
+    message: 'No screen to open the window on.'
+    hint: 'Open it from your frontend or a graphical session, or pass --driver, or use "mothdex tui".'
 ui:
   logs:
     code: 'code'

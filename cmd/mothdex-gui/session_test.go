@@ -6,12 +6,18 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +134,91 @@ func TestTheSessionHeaderNeverHoldsAPathOrAnUnknownValue(t *testing.T) {
 		header, _, _ := strings.Cut(readFile(t, onlyFile(t, home, "latest.log")), "\n")
 		if !strings.Contains(header, "<redacted>") || strings.Contains(header, "private-dir") {
 			t.Errorf("%v: header %q", args, header)
+		}
+	}
+}
+
+const (
+	childArgs  = "MOTHDEX_TEST_GUI_ARGS" // the command line of the program TestGUIChild runs
+	childLimit = time.Minute
+)
+
+// TestGUIChild is the program in a process of its own, for the tests that need to choose the environment SDL reads: in
+// a build without cgo, t.Setenv does not change what SDL sees.
+func TestGUIChild(t *testing.T) {
+	args := os.Getenv(childArgs)
+	if args == "" {
+		t.Skip("started by another test")
+	}
+	os.Exit(run(append([]string{"mothdex-gui"}, strings.Fields(args)...), io.Discard, os.Stderr))
+}
+
+// A start that fails says what to act on (T-119 S1), on stderr and in the log under the same ref: exit 8 for a screen
+// that cannot be opened, and exit 1, internal, for what a screen would not fix.
+func TestAStartThatFailsSaysWhy(t *testing.T) {
+	if _, err := sdl.Open(); err != nil {
+		t.Skipf("no SDL2 here: %v", err)
+	}
+	for _, c := range []struct {
+		name, args, driverVar string
+		exit                  int
+		code                  string
+	}{
+		{"a driver SDL does not have", "--driver nosuchdriver", "", exitSDL, "no_display"},
+		{"a driver SDL did not take", "--driver nosuchdriver", "dummy", exitInternal, "internal"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := isolate(t)
+			api := httptest.NewServer(http.HandlerFunc(http.NotFound)) // never the real API
+			defer api.Close()
+			t.Setenv("MOTHDEX_API_BASE_URL", api.URL)
+
+			ctx, cancel := context.WithTimeout(context.Background(), childLimit) // a GUI that opens would run forever
+			defer cancel()
+			child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGUIChild$") //nolint:gosec // this test binary
+			child.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+				return strings.HasPrefix(v, "SDL_VIDEODRIVER=") || strings.HasPrefix(v, "SDL_VIDEO_DRIVER=")
+			})
+			child.Env = append(child.Env, childArgs+"="+c.args+" --lang en_us")
+			if c.driverVar != "" {
+				child.Env = append(child.Env, "SDL_VIDEODRIVER="+c.driverVar)
+			}
+			var errOut bytes.Buffer
+			child.Stderr = &errOut
+			var exited *exec.ExitError
+			if err := child.Run(); !errors.As(err, &exited) || exited.ExitCode() != c.exit {
+				t.Fatalf("%v, want exit %d (stderr %q)", err, c.exit, errOut.String())
+			}
+			ref := refOf(t, errOut.String())
+			if !strings.Contains(errOut.String(), "code: "+c.code) {
+				t.Errorf("stderr lacks the code %s: %q", c.code, errOut.String())
+			}
+			if hinted := strings.Contains(errOut.String(), "mothdex tui"); hinted != (c.exit == exitSDL) {
+				t.Errorf("the hint of a screen problem shown: %v, stderr %q", hinted, errOut.String())
+			}
+			if log := readFile(t, onlyFile(t, home, "latest.log")); !strings.Contains(log, "ref="+ref+" code="+c.code+" cmd=gui") {
+				t.Errorf("latest.log lacks the line of %s:\n%s", ref, log)
+			}
+		})
+	}
+}
+
+// The two codes of exit 8: an SDL2 that cannot be used, or one that could not open the window.
+func TestTheCodeOfAStartFailure(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		exit int
+		want string
+	}{
+		{sdl.ErrNotFound, exitSDL, "sdl_unavailable"},
+		{sdl.ErrSearchPath, exitSDL, "sdl_unavailable"},
+		{sdl.ErrIncompatible, exitSDL, "sdl_unavailable"},
+		{sdl.ErrTooOld, exitSDL, "sdl_unavailable"},
+		{sdl.ErrNoDisplay, exitSDL, "no_display"},
+		{errors.New("a font that does not parse"), exitInternal, "internal"},
+	} {
+		if got := startFailureCode(c.exit, fmt.Errorf("start: %w", c.err)); got != c.want {
+			t.Errorf("%v (exit %d): %q, want %q", c.err, c.exit, got, c.want)
 		}
 	}
 }

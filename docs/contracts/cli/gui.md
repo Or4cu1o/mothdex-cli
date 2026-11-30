@@ -165,17 +165,24 @@ The GUI is a separate binary, `cmd/mothdex-gui`, built `CGO_ENABLED=0` with buil
 - If the budget runs out, exit anyway; the next start's journal cleanup removes the `.part` files.
 - Exit codes ([`cli-output.md`](cli-output.md) §4.1; `--probe` uses 0, 8 and 1):
 
-  | Code | Meaning |
-  |---|---|
-  | 0 | normal exit, also after SIGTERM or SIGINT; `--help` and `--version` |
-  | 1 | internal error, including a panic (the log line carries the stack) |
-  | 2 | configuration error: configuration, flags or profile |
-  | 8 | SDL missing or too old, or no display |
+  | Code | Meaning | `error.code` |
+  |---|---|---|
+  | 0 | normal exit, also after SIGTERM or SIGINT; `--help` and `--version` | — |
+  | 1 | internal error, including a panic (the log line carries the stack), SDL starting with another driver than `--driver` asked for (a driver named in `SDL_VIDEODRIVER` wins over the flag), and what fails once the window and its renderer exist | `internal` |
+  | 2 | configuration error: configuration, flags or profile | the CLI's (`invalid_config`, `usage`…) |
+  | 8 | SDL2 missing, incompatible or older than the minimum | `sdl_unavailable` |
+  | 8 | no display, a driver that SDL cannot start (an unknown `--driver` name included), or a window or renderer that could not be created | `no_display` |
+
+  The two codes of exit 8 are the GUI's own; the CLI never exits 8. A start that exits 8 also prints the message and
+  the hint of its code (`errors.<code>`) on stderr, in the interface language, because there is no window to show
+  them. `--probe` prints its one reason line only, with no code.
 
   **No display** includes SDL choosing its `offscreen` or `dummy` driver by itself, which it does when there is no
-  display or the one named does not answer: the GUI would run unseen. A driver asked for with `--driver` or
-  `SDL_VIDEODRIVER` (`SDL_VIDEO_DRIVER`) is used as asked. `--probe` starts no video subsystem (ports.md §5.2), so it
-  does not check for a display.
+  display or the one named does not answer: the GUI would run unseen. A driver asked for with `--driver`, or named in
+  `SDL_VIDEODRIVER` or `SDL_VIDEO_DRIVER`, is used as asked. A variable counts only when it names the driver SDL
+  chose (a comma separated list, case ignored): SDL2 does not read `SDL_VIDEO_DRIVER`, the SDL3 name that sdl2-compat
+  honours, so setting it to anything else does not turn the check off. `--probe` starts no video subsystem
+  (ports.md §5.2), so it does not check for a display.
 
   Releases before 0.2.0 used 1 for SDL, 2 for configuration and 3 for internal errors.
 - Every failure of a run that opens the GUI, or tries to, is written to the session log, because a Port has no
