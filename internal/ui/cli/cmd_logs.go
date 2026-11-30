@@ -225,6 +225,16 @@ func logsFailure(e logsEnv, err error) error {
 	return &app.Error{Code: app.CodePermissionDenied, Message: "cannot use the log folder", Cause: err}
 }
 
+// clearFailure is a `logs clear` that left files behind: it still says what was deleted.
+func clearFailure(e logsEnv, removed mlog.Removed, err error) error {
+	return &app.Error{Code: app.CodePermissionDenied, Cause: err,
+		Message: fmt.Sprintf("some log files were not deleted (deleted: %d sessions, %d crash files, %d bundles)",
+			removed.Sessions, removed.Crashes, removed.Bundles),
+		Args: map[string]any{"message_key": "ui.logs.clear_partial", "hint_key": "ui.logs.clear_partial_hint",
+			"path": e.options.Dir, "removed": removed,
+			"sessions": removed.Sessions, "crashes": removed.Crashes, "bundles": removed.Bundles}}
+}
+
 func (r *runtime) logsOpenCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "open", Short: "Open the log folder", Args: cobra.NoArgs,
@@ -341,7 +351,7 @@ func (r *runtime) logsClearCmd() *cobra.Command {
 				}
 				removed, err := mlog.Clear(e.options.Dir, e.current)
 				if err != nil {
-					return nil, nil, logsFailure(e, err)
+					return nil, nil, clearFailure(e, removed, err)
 				}
 				return map[string]any{"removed": removed}, func(p *printer) {
 					p.info("%s", p.T("ui.logs.cleared", i18n.Args{"sessions": removed.Sessions, "crashes": removed.Crashes, "bundles": removed.Bundles}))

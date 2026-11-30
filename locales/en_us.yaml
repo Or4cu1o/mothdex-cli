@@ -100,6 +100,8 @@ ui:
     bundle_next: 'Bundle written ({size}). Review it, then attach it to a bug report; see mothdex help logs.'
     clear_ask: 'Delete the sessions, crash files and bundles in {path}? [y/N]'
     cleared: 'Deleted: {sessions} sessions, {crashes} crash files, {bundles} bundles.'
+    clear_partial: 'Some log files could not be deleted. Deleted: {sessions} sessions, {crashes} crash files, {bundles} bundles.'
+    clear_partial_hint: 'Check the permissions of the files in {path}, then run mothdex logs clear again. --verbose shows the cause.'
     column:
       session: 'Session'
       started: 'Started'

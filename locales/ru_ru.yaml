@@ -100,6 +100,8 @@ ui:
     bundle_next: 'Архив создан ({size}). Проверьте его и приложите к отчёту об ошибке; см. mothdex help logs.'
     clear_ask: 'Удалить сессии, файлы сбоев и архивы в {path}? [y/N]'
     cleared: 'Удалено: сессий {sessions}, файлов сбоев {crashes}, архивов {bundles}.'
+    clear_partial: 'Некоторые файлы журналов не удалось удалить. Удалено: сессий {sessions}, файлов сбоев {crashes}, архивов {bundles}.'
+    clear_partial_hint: 'Проверьте права на файлы в {path} и снова выполните mothdex logs clear. --verbose покажет причину.'
     column:
       session: 'Сессия'
       started: 'Начало'

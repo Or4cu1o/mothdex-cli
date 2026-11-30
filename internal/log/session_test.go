@@ -291,6 +291,86 @@ func TestRetentionAndClearDeleteOnlyOurFiles(t *testing.T) {
 	}
 }
 
+func TestRetentionAndClearKeepRunningSessions(t *testing.T) {
+	dir := logDir(t)
+	running := startAt(t, 0)
+	attach(t, running, dir)
+	next := startAt(t, time.Second)
+	if err := next.Attach(AttachOptions{Dir: dir, Keep: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(running.SessionPath()) {
+		t.Fatal("retention removed the file of a running session")
+	}
+	// what `logs clear` does from a process with no session file
+	if removed, err := Clear(dir, ""); err != nil || removed.Sessions != 0 {
+		t.Fatalf("Clear with two running sessions = %+v, %v", removed, err)
+	}
+	slog.New(running.Handler()).Info("after the clear")
+	if !strings.Contains(readFile(t, running.SessionPath()), "after the clear") {
+		t.Error("the held file cannot be read or no longer receives lines")
+	}
+	if err := running.Close(); err != nil {
+		t.Fatal(err)
+	}
+	last := startAt(t, 2*time.Second)
+	if err := last.Attach(AttachOptions{Dir: dir, Keep: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(running.SessionPath()) || !exists(next.SessionPath()) {
+		t.Error("a finished session is not removed, or a running one is")
+	}
+}
+
+func TestRetentionByLockError(t *testing.T) {
+	t.Cleanup(func() { lockCandidate = tryLock })
+	for name, tc := range map[string]struct {
+		err     error
+		removed bool
+	}{
+		"the file system has no locks": {fmt.Errorf("lock: %w", errors.ErrUnsupported), true},
+		"any other failure":            {errors.New("input/output error"), false},
+	} {
+		lockCandidate = func(*os.File) (bool, error) { return false, tc.err }
+		dir := logDir(t)
+		old := filepath.Join(dir, SessionsDir, "20260101-000000-cli-1.log")
+		plant(t, dir, SessionsDir, filepath.Base(old))
+		s := startAt(t, 0)
+		if err := s.Attach(AttachOptions{Dir: dir, Keep: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if exists(old) == tc.removed || !exists(s.SessionPath()) {
+			t.Errorf("%s: retention left old=%v", name, exists(old))
+		}
+		plant(t, dir, SessionsDir, filepath.Base(old))
+		plant(t, dir, CrashDir, "20260101-000000-cli-1.txt")
+		removed, err := Clear(dir, s.ID())
+		want := Removed{Crashes: 1} // crash files are never locked
+		if tc.removed {
+			want.Sessions = 1
+		}
+		if removed != want || (err == nil) != tc.removed || !exists(s.SessionPath()) {
+			t.Errorf("%s: Clear = %+v, %v", name, removed, err)
+		}
+	}
+}
+
+func TestASessionFileRemovedBeforeItIsHeldIsNotUsed(t *testing.T) {
+	dir := t.TempDir()
+	f, id, err := createNew(dir, "20261123-014700-cli-1", ".log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	path := filepath.Join(dir, id+".log")
+	if removed, err := removeIdle(path); !removed || err != nil {
+		t.Fatalf("removeIdle of a file not held yet = %v, %v", removed, err)
+	}
+	if named, _ := holdFile(f, path); named {
+		t.Error("a deleted file was accepted as the session file")
+	}
+}
+
 func TestShowFindsARefAndIgnoresForgedLines(t *testing.T) {
 	dir := logDir(t)
 	s := startAt(t, 0)

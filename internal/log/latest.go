@@ -15,7 +15,7 @@ const (
 	maxToken     = 64
 )
 
-var errLockBusy = errors.New("latest.lock is held by another process")
+var errLockBusy = errors.New("the lock is held by another process")
 
 // latestWriter is this process's claim on latest.log. The newest process to start owns the file;
 // latest.lock holds the owner token, and every write checks it under the OS lock, so an older

@@ -471,5 +471,8 @@ func errorDetails(e *app.Error) map[string]any {
 			}
 		}
 	}
+	if removed, ok := e.Args["removed"]; ok { // a partial `logs clear`
+		d["removed"] = removed
+	}
 	return d
 }

@@ -35,6 +35,7 @@ const (
 	msgDropped   = "lines dropped"
 	msgTruncated = "log truncated"
 	msgNoModes   = "log folder has no file permissions"
+	msgNoLock    = "session file is not locked while this process runs"
 )
 
 // SessionOptions describe the process before anything is configured.
@@ -299,7 +300,7 @@ func (s *Session) openFiles(head []byte) error {
 	if err := safeDir(sessions); err != nil {
 		return err
 	}
-	f, id, err := createNew(sessions, s.baseID(), ".log")
+	f, id, unlocked, err := createSession(sessions, s.baseID())
 	if err != nil {
 		return err
 	}
@@ -312,6 +313,9 @@ func (s *Session) openFiles(head []byte) error {
 	latest, lerr := takeLatest(s.dir, fmt.Sprintf("%d-%d", os.Getpid(), s.started.UnixNano()), head)
 	if lerr == nil {
 		s.latest = latest
+	}
+	if unlocked != nil {
+		s.append(fmt.Appendf(nil, "time=%s level=WARN msg=%q cause=%q\n", s.opts.Now().Format(time.RFC3339Nano), msgNoLock, unlocked))
 	}
 	return errors.Join(err, lerr)
 }
