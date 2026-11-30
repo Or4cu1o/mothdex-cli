@@ -922,7 +922,7 @@ exit `$LASTEXITCODE
   Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b2; NoModifyPath = $true }
   $hold = [IO.File]::Open((Join-Path $b2 '.mothdex-install.json'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
   try { Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b2; Alias = 'other'; NoModifyPath = $true } } finally { $hold.Dispose() }
-  Check 'a rename that cannot be recorded keeps the old shortcut only' ((Test-Path (Join-Path $b2 'mdex.exe')) -and (-not (Test-Path (Join-Path $b2 'other.exe'))))
+  Check "a rename that cannot be recorded keeps the old shortcut only (files: $((Get-ChildItem $b2 -Force | ForEach-Object Name) -join ' '); alias: $((Get-State $b2).alias); output: $($script:output))" ((Test-Path (Join-Path $b2 'mdex.exe')) -and (-not (Test-Path (Join-Path $b2 'other.exe'))))
   Check 'and the old state still matches' ((Get-State $b2).alias -ceq 'mdex')
 
   # the lock file of mothdex upgrade goes with uninstall, when it is a regular file
