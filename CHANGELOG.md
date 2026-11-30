@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-30
+
+### Changed
+
+- T-124: CI lints the Windows files with the `gui` tag and runs the `gui` tagged tests on Linux and Windows.
+- T-124: a generic release checklist for 0.2.x and later (`docs/release-checklist.md`).
+- T-125b: the hint of a partial `mothdex logs clear`, and `mothdex help logs`, mention that a run with sudo can leave
+  log files the user cannot open.
+
+### Fixed
+
+- T-122: Translate CLI usage details into Portuguese, retain readable English JSON error messages, and place update privacy guidance after the configuration table.
+- T-122: Use the invoked program name in CLI help and update notices; share configuration error mapping so composition preserves the error detail and source.
+- T-123: a `mothdex-gui` that exits 8 no longer reports the code `internal`: it says `sdl_unavailable` or
+  `no_display`, with what to do. SDL starting with another driver than `--driver` asked for, and a failure after the
+  window and its renderer exist, now exit 1 (`internal`) instead of 8. A driver that SDL cannot start still exits 8
+  (`no_display`).
+- T-123: `SDL_VIDEO_DRIVER` (the SDL3 name) no longer turns the no-display check off when SDL2 did not read it, so the
+  GUI does not run unseen. `SDL_VIDEODRIVER` and `SDL_VIDEO_DRIVER` count when they name the driver SDL chose.
+- T-124: uninstall removes the `.mothdex-update.lock` file that `mothdex upgrade` leaves in the install folder.
+- T-124: without a valid install state, a reinstall adopts the shortcut that is provably its own instead of creating
+  `mthd` beside it, removes any other default shortcut of its own once the new state is written, and uninstall removes
+  them (never a PATH entry).
+- T-124: a reinstall that installs the GUI no longer removes notices from a `mothdex-licenses` folder that holds an
+  entry the installer did not write: the whole folder stays as it is, with a warning. `--no-gui`, a release the machine
+  is not eligible for and uninstall still remove the known notices and keep the other entries, with a warning.
+- T-124: when the install state cannot be written, the installers remove the shortcut that run created and keep the
+  previous one.
+- T-122b: Keep logs, Shell and TUI usage errors in stable English JSON while translating human output; missing translation keys fall back cleanly.
+- T-122b: Show readable API error messages with failing HTTP status (not an application error at HTTP 200) and safe redirect target metadata, suppressing configured API hosts and related domains, including siblings.
+- T-122b: Keep read, YAML and write failures distinct without exposing paths; give unsupported config versions a preservation/official-installer hint and localize repair warnings. Translate unknown setting errors.
+- T-125: log retention and `mothdex logs clear` no longer delete the session log of a process that is still running
+  (logs.md section 4). `sessions/` may hold more than `log.sessions_keep` files until those processes end.
+- `mothdex logs clear` that cannot delete a file now says how many it did delete, with a hint that fits
+  (`error.details.removed` under `--json`).
+- T-123: in the Shell, `help <command> <subcommand>` such as `help cache clear` shows the help of the subcommand
+  instead of the help of the command.
+- T-123: a panic in a TUI background command now writes the crash file and its log line, as a panic in the foreground
+  does.
+- T-123: after a panic the TUI exits 1 and shows the ref that the crash file holds. It used to exit 130, as for an
+  interrupt, and showed no ref.
+- T-123: the TUI shows the more precise message and hint that an error names, as the command line does, instead of
+  only the ones of its code.
+- T-123 (#123): the TUI shows the result of a history export wherever you are, also after Esc leaves History while the
+  file is being written.
+- T-121: Treat cancellation during update checks as canceled, and safely clean stale licence staging folders under the update lock, recovering a valid backup if installed notices are missing.
+- T-121: Report invalid versions and channels and unmanaged installs before requiring noninteractive upgrade confirmation; clarify that a missing GUI release leaves the previous version installed.
+- T-121: Cover the ownership gate for FAT and exFAT installs.
+
+### Security
+
+- T-127: Update golang.org/x/net to v0.62.0 and golang.org/x/crypto to v0.59.0 to clear GO-2026-6866, GO-2026-6860 and GO-2026-5932; retain Sigstore 1.4.0 and refresh CLI/GUI licence notices.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added
