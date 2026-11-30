@@ -55,9 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - T-121: Treat cancellation during update checks as canceled, and safely clean stale licence staging folders under the update lock, recovering a valid backup if installed notices are missing.
 - T-121: Report invalid versions and channels and unmanaged installs before requiring noninteractive upgrade confirmation; clarify that a missing GUI release leaves the previous version installed.
 - T-121: Cover the ownership gate for FAT and exFAT installs.
+- T-129: Restore compact boolean flags and column alignment in CLI and Shell help with pflag 1.1.0, preserving explicit values such as --json=false.
 
 ### Security
 
+- Dependencies: github.com/spf13/pflag 1.1.0, github.com/charmbracelet/x/ansi 0.11.10 (bounds CSI parameter parsing against crafted terminal text) and go.yaml.in/yaml/v3 3.0.6 (quotes a literal `<<` key); licence notices refreshed.
 - T-127: Update golang.org/x/net to v0.62.0 and golang.org/x/crypto to v0.59.0 to clear GO-2026-6866, GO-2026-6860 and GO-2026-5932; retain Sigstore 1.4.0 and refresh CLI/GUI licence notices.
 
 ## [0.2.0] - 2026-11-27
