@@ -1448,8 +1448,45 @@ inst --version v1.2.3 --dry-run
 check "dry run says it stays" out_has "Would keep the shortcut $GB/mdex"
 inst --version v1.2.3
 check "the first candidate wins" file_has $ST '"alias": "mdex"'
-check "the other one stays, with a warning" out_has "keeping $GB/mthd"
-check "and is still there" link_to_mothdex $GB/mthd
+check "the other default of ours is removed" absent $GB/mthd
+check "with a warning" out_has "removing the shortcut mthd"
+
+reset alias-unrecorded-no-alias
+mkdir -p $GB
+ln -s mothdex $GB/mdex
+ln -s mothdex $GB/mthd
+inst --version v1.2.3 --no-alias --dry-run
+check "dry run names them" out_has "Would remove $GB/mthd"
+check "and keeps them" link_to_mothdex $GB/mthd
+inst --version v1.2.3 --no-alias
+check "--no-alias without a state removes our links" absent_all $GB/mdex $GB/mthd
+check "recorded as none" file_has $ST '"alias": ""'
+
+reset alias-unrecorded-new-name
+mkdir -p $GB
+ln -s mothdex $GB/mdex
+inst --version v1.2.3 --alias other
+check "the new name is created" link_to_mothdex $GB/other
+check "and recorded" file_has $ST '"alias": "other"'
+check "the older mdex is removed" absent $GB/mdex
+
+reset alias-unrecorded-taken-name
+mkdir -p $GB
+ln -s mothdex $GB/mdex
+inst --version v1.2.3 --alias ls
+check "a taken name keeps our mdex" link_to_mothdex $GB/mdex
+check "and records it" file_has $ST '"alias": "mdex"'
+
+reset alias-unrecorded-write-fails
+mkdir -p $ST
+ln -s mothdex $GB/mdex
+ln -s mothdex $GB/mthd
+inst --version v1.2.3 --no-alias
+check "without a written state --no-alias leaves them" link_to_mothdex $GB/mthd
+inst --version v1.2.3 --alias other
+check "the new name goes" absent $GB/other
+check "mdex stays" link_to_mothdex $GB/mdex
+check "mthd stays" link_to_mothdex $GB/mthd
 
 reset alias-adopted-chosen
 mkdir -p $GB
@@ -1477,8 +1514,10 @@ inst --uninstall
 check "a foreign file stays" text_is "$(cat $GB/mdex)" mine
 check "a link with another text stays" test -L $GB/mthd
 check "a name that is no candidate stays" test -L $GB/mine
+ln -s mothdex $GB/mthd.tmp && rm $GB/mdex && mv $GB/mthd.tmp $GB/mdex
 inst --uninstall --alias mine
 check "the chosen candidate goes" absent $GB/mine
+check "and the default of ours too" absent $GB/mdex
 
 reset state-write-fails
 mkdir -p $ST

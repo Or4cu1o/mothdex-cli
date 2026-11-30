@@ -739,11 +739,10 @@ function Repair-OwnAlias([string]$BinDirPath, [string]$Name, [bool]$Recorded) {
   } catch { Write-Warning "the shortcut $Name could not be updated: $($_.Exception.Message)" }
 }
 
-# The shortcuts that are provably ours without a valid state: a candidate name (the chosen one, else the defaults) that is
-# the very file mothdex.exe is, which only holds before mothdex.exe is replaced or removed (install-state.md section 4).
+# The shortcuts that are provably ours without a valid state, in order: the chosen name and the defaults that are the very
+# file mothdex.exe is, which only holds before mothdex.exe is replaced or removed (install-state.md section 4).
 function Find-UnrecordedAlias([string]$BinDirPath) {
-  $names = $AliasDefaults
-  if ($Alias) { $names = @($Alias) }
+  $names = @(@($Alias) + $AliasDefaults | Where-Object { $_ } | Select-Object -Unique)
   $target = Join-Path $BinDirPath 'mothdex.exe'
   foreach ($name in $names) {
     if ((Test-AliasName $name) -and (Test-SameFile (Join-Path $BinDirPath "$name.exe") $target)) { $name }
@@ -838,6 +837,21 @@ function Update-Alias([string]$BinDirPath, [string]$Owned) {
 # After the new state is written: the shortcut it replaces goes.
 function Remove-ReplacedAlias([string]$BinDirPath, [string]$Owned) {
   if ($Owned -and ($Owned -cne $State.Alias) -and (Test-Path -LiteralPath (Join-Path $BinDirPath "$Owned.exe"))) { Remove-AliasLink $BinDirPath $Owned }
+}
+
+# After the new state is written without a valid one before it: every other default shortcut of ours goes. $Found maps a
+# name to the file ID its link had while it was mothdex.exe; a file that has another one now stays.
+function Remove-UnrecordedAlias([string]$BinDirPath, [hashtable]$Found, [string]$Owned) {
+  foreach ($name in @($Found.Keys)) {
+    if (($name -ceq $State.Alias) -or ($name -ceq $Owned)) { continue }
+    $link = Join-Path $BinDirPath "$name.exe"
+    try {
+      if ((-not (Test-ReparsePoint $link)) -and (Test-Path -LiteralPath $link -PathType Leaf) -and ((Get-FileId $link) -ceq $Found[$name])) {
+        Write-Warning "removing the shortcut ${name}: no install state recorded it"
+        Remove-AliasLink $BinDirPath $name
+      }
+    } catch { Write-Warning "could not check ${link}: $($_.Exception.Message)" }
+  }
 }
 
 # The state could not be written: no shortcut that nothing records is left behind. An earlier one stays.
@@ -1151,6 +1165,11 @@ try {
     $name = Select-Alias $BinDir $owned
     if ($name -and ($name -ceq $owned)) { Write-Output "Would keep the shortcut $(Join-Path $BinDir "$name.exe")" }
     elseif ($name) { Write-Output "Would create the shortcut $(Join-Path $BinDir "$name.exe")" }
+    if (-not $previous) {
+      foreach ($other in @(Find-UnrecordedAlias $BinDir)) {
+        if (($other -cne $name) -and ($AliasDefaults -ccontains $other)) { Write-Output "Would remove $(Join-Path $BinDir "$other.exe")" }
+      }
+    }
     return
   }
 
@@ -1162,13 +1181,14 @@ try {
   # (TM-12, TM-13)
   $previous = Read-InstallState $BinDir
   $owned = ''
+  $unrecorded = @{}
   if (Test-OwnAlias $BinDir $previous) {
     $owned = $previous.Alias
     Remove-OldAliasFiles $BinDir $owned
-  } elseif ((-not $previous) -and (-not $NoAlias)) {
+  } elseif (-not $previous) {
     $found = @(Find-UnrecordedAlias $BinDir)
-    if ($found.Count -gt 0) { $owned = $found[0] }
-    foreach ($extra in @($found | Select-Object -Skip 1)) { Write-Warning "keeping $(Join-Path $BinDir "$extra.exe"): it is also a link to mothdex.exe" }
+    if (($found.Count -gt 0) -and (-not $NoAlias)) { $owned = $found[0] }
+    foreach ($name in @($found | Where-Object { $AliasDefaults -ccontains $_ })) { $unrecorded[$name] = Get-FileId (Join-Path $BinDir "$name.exe") }
   }
   $new = Join-Path $BinDir ".mothdex.new.$PID.exe"
   Copy-Item -LiteralPath $staged -Destination $new -Force
@@ -1243,7 +1263,11 @@ try {
         path_added = $State.PathAdded; path_kind = $kind; path_file = ''; path_value = $value; launcher = $recordedLauncher
         installed_at = $installedAt; updated_at = $now; updated_by = 'installer'
       })
-    if ($written) { Remove-ReplacedAlias $BinDir $owned } else { Undo-NewAlias $BinDir $owned }
+    if ($written) {
+      if ($unrecorded.ContainsKey($owned) -and ($owned -cne $State.Alias)) { Write-Warning "removing the shortcut ${owned}: no install state recorded it" }
+      Remove-ReplacedAlias $BinDir $owned
+      Remove-UnrecordedAlias $BinDir $unrecorded $owned
+    } else { Undo-NewAlias $BinDir $owned }
     Show-FinalMessage $BinDir $Version
   }
 } finally {

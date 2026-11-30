@@ -928,14 +928,11 @@ ALIAS_NEW=""  # the shortcut this run created
 # Our link is the relative symbolic link to mothdex, so an upgrade needs nothing.
 alias_is_ours() { [ -L "$BIN_DIR/$1" ] && [ "$(readlink "$BIN_DIR/$1")" = mothdex ]; }
 
-# The names looked at when no valid state records a shortcut: the chosen one, else the defaults (install-state.md section 3).
-alias_candidates() { printf '%s\n' "${ALIAS_OPT:-$ALIAS_DEFAULT $ALIAS_FALLBACK}"; }
-
-# Without a valid state, a link of ours is adopted rather than taken for someone else's: the first candidate that is one.
+# Without a valid state, a link of ours is adopted rather than taken for someone else's: the first one among the names
+# given, which are the chosen one, else the defaults (install-state.md section 3).
 adopt_alias() {
-  for name in $(alias_candidates); do
-    alias_is_ours "$name" || continue
-    if [ -z "$ALIAS" ]; then ALIAS=$name; else warn "keeping $BIN_DIR/$name: it also points to mothdex"; fi
+  for name in "$@"; do
+    if alias_is_ours "$name"; then ALIAS=$name; return 0; fi
   done
 }
 
@@ -958,7 +955,8 @@ choose_alias() {
   ALIAS=""
   [ "$NO_ALIAS" -eq 0 ] || return 0
   if [ "$ST_PRESENT" -eq 0 ]; then
-    adopt_alias
+    # shellcheck disable=SC2086  # the default names are two words
+    adopt_alias ${ALIAS_OPT:-$ALIAS_DEFAULT $ALIAS_FALLBACK}
     [ -z "$ALIAS" ] || return 0
   fi
   if [ -n "$ALIAS_OPT" ]; then names=$ALIAS_OPT; else names="$ST_ALIAS $ALIAS_DEFAULT $ALIAS_FALLBACK"; fi
@@ -972,13 +970,14 @@ choose_alias() {
   if [ -n "$ALIAS_OPT" ]; then keep_alias; fi
 }
 
-# The recorded shortcut, when it is still our link.
+# The shortcut to stay with when the wanted one cannot be had: the recorded one, or without a valid state a default one,
+# when it is still our link.
 keep_alias() {
   ALIAS=""
-  if [ -n "$ST_ALIAS" ] && alias_is_ours "$ST_ALIAS"; then
-    ALIAS=$ST_ALIAS
-    warn "keeping the shortcut $ST_ALIAS"
+  if [ -n "$ST_ALIAS" ] && alias_is_ours "$ST_ALIAS"; then ALIAS=$ST_ALIAS
+  elif [ "$ST_PRESENT" -eq 0 ]; then adopt_alias "$ALIAS_DEFAULT" "$ALIAS_FALLBACK"
   fi
+  if [ -n "$ALIAS" ]; then warn "keeping the shortcut $ALIAS"; fi
 }
 
 remove_alias() { # name; only our link
@@ -1002,9 +1001,17 @@ update_alias() {
   fi
 }
 
-# After the new state is written: the shortcut it replaces goes.
+# After the new state is written: the shortcut it replaces goes, and without a valid state every default one of ours that
+# it does not record.
 retire_old_alias() {
   if [ -n "$ST_ALIAS" ] && [ "$ST_ALIAS" != "$ALIAS" ]; then remove_alias "$ST_ALIAS"; fi
+  [ "$ST_PRESENT" -eq 0 ] || return 0
+  for name in "$ALIAS_DEFAULT" "$ALIAS_FALLBACK"; do
+    if [ "$name" != "$ALIAS" ] && alias_is_ours "$name"; then
+      warn "removing the shortcut $name: no install state recorded it"
+      remove_alias "$name"
+    fi
+  done
 }
 
 # The state could not be written: no shortcut that nothing records is left behind. An earlier one stays.
@@ -1227,7 +1234,9 @@ final_message() {
 
 # Without a valid state only a shortcut that is provably ours is removed, never a PATH line.
 remove_unrecorded_aliases() {
-  for name in $(alias_candidates); do
+  names="$ALIAS_DEFAULT $ALIAS_FALLBACK"
+  case $ALIAS_OPT in '' | "$ALIAS_DEFAULT" | "$ALIAS_FALLBACK") ;; *) names="$ALIAS_OPT $names" ;; esac
+  for name in $names; do
     alias_is_ours "$name" || continue
     if [ "$DRY_RUN" -eq 1 ]; then say "Would remove $BIN_DIR/$name"; else remove_alias "$name"; fi
   done
@@ -1354,6 +1363,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
   choose_alias
   if [ -n "$ALIAS" ]; then
     if alias_is_ours "$ALIAS"; then say "Would keep the shortcut $BIN_DIR/$ALIAS"; else say "Would create the shortcut $BIN_DIR/$ALIAS"; fi
+  fi
+  if [ "$ST_PRESENT" -eq 0 ]; then
+    for name in "$ALIAS_DEFAULT" "$ALIAS_FALLBACK"; do
+      if [ "$name" != "$ALIAS" ] && alias_is_ours "$name"; then say "Would remove $BIN_DIR/$name"; fi
+    done
   fi
   exit 0
 fi

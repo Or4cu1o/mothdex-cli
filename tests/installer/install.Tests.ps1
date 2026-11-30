@@ -943,6 +943,25 @@ exit `$LASTEXITCODE
   Check 'a rename that cannot be recorded keeps the old shortcut only' ((Test-Path (Join-Path $b2 'mdex.exe')) -and (-not (Test-Path (Join-Path $b2 'other.exe'))))
   Check 'and the old state still matches' ((Get-State $b2).alias -ceq 'mdex')
 
+  # without a valid state no default shortcut of ours is left unrecorded, once the new state is written
+  $env:Path = $savedSessionPath
+  $c1 = Join-Path $root 'loose1'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $c1; NoModifyPath = $true }
+  Remove-Item (Join-Path $c1 '.mothdex-install.json')
+  [void](New-Item -ItemType HardLink -Path (Join-Path $c1 'mthd.exe') -Target (Join-Path $c1 'mothdex.exe'))
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $c1; NoModifyPath = $true; NoAlias = $true }
+  Check '-NoAlias without a state removes our links' ((-not (Test-Path (Join-Path $c1 'mdex.exe'))) -and (-not (Test-Path (Join-Path $c1 'mthd.exe'))) -and ((Get-State $c1).alias -ceq ''))
+  $env:Path = $savedSessionPath
+  $c2 = Join-Path $root 'loose2'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $c2; NoModifyPath = $true }
+  Remove-Item (Join-Path $c2 '.mothdex-install.json')
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $c2; NoModifyPath = $true; Alias = 'other' }
+  Check 'a new -Alias without a state replaces our older mdex' ((Test-Path (Join-Path $c2 'other.exe')) -and (-not (Test-Path (Join-Path $c2 'mdex.exe'))) -and ((Get-State $c2).alias -ceq 'other'))
+  Remove-Item (Join-Path $c2 '.mothdex-install.json')
+  [void](New-Item -ItemType HardLink -Path (Join-Path $c2 'mdex.exe') -Target (Join-Path $c2 'mothdex.exe'))
+  Invoke-Install @{ BinDir = $c2; Uninstall = $true; Alias = 'other' }
+  Check 'uninstall -Alias without a state removes that link and the default one' ((-not (Test-Path (Join-Path $c2 'other.exe'))) -and (-not (Test-Path (Join-Path $c2 'mdex.exe'))))
+
   # the lock file of mothdex upgrade goes with uninstall, when it is a regular file
   $lock = Join-Path $b2 '.mothdex-update.lock'
   New-Item -ItemType File -Path $lock | Out-Null
