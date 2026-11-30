@@ -2,6 +2,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -136,5 +137,14 @@ func TestOpenLogLevelFlagBeatsTheEnvironment(t *testing.T) {
 	}
 	if _, err := Open(context.Background(), Options{LogLevel: "loud"}); errCode(err) != app.CodeInvalidConfig {
 		t.Errorf("an unknown level: %v", err)
+	}
+}
+
+func TestConfigFailureKeepsSharedErrorContext(t *testing.T) {
+	cause := &config.Error{Key: "cache.max_size_mb", Value: "bad", Reason: "must be an integer"}
+	err := configFailure(cause)
+	var ae *app.Error
+	if !errors.As(err, &ae) || ae.Args["source"] != "config set" || ae.Args["detail"] != cause.Reason || !errors.Is(err, cause) {
+		t.Fatalf("lost configuration context: %#v", err)
 	}
 }

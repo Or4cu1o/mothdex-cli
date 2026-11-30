@@ -17,7 +17,7 @@ func (r *runtime) guiCmd() *cobra.Command {
 	return &cobra.Command{Use: "gui", Short: "Open the gamepad interface", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if r.g.JSON {
-				return usageErr("gui", "--json cannot be used with the GUI")
+				return usageKey("gui", "gui_json", nil)
 			}
 			locate := r.d.Executable
 			if locate == nil {
@@ -34,7 +34,7 @@ func (r *runtime) guiCmd() *cobra.Command {
 			path := filepath.Join(filepath.Dir(exe), name)
 			info, err := os.Stat(path)
 			if errors.Is(err, os.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
-				return usageErr("gui", "mothdex-gui is missing; reinstall without -NoGui / --no-gui, or use mothdex tui")
+				return usageKey("gui", "gui_missing", nil)
 			}
 			if err != nil {
 				return err

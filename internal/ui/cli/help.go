@@ -103,7 +103,7 @@ func (r *runtime) helpCmd(root *cobra.Command) *cobra.Command {
 		}
 		target, rest, err := root.Find(args)
 		if err != nil || len(rest) > 0 {
-			return usageErr("help", "unknown help topic: %s", strings.Join(args, " "))
+			return usageKey("help", "help_topic", map[string]any{"topic": strings.Join(args, " ")})
 		}
 		return target.Help()
 	}}
