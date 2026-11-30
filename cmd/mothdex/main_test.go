@@ -21,3 +21,12 @@ func TestIsTerminalRejectsTheNullDevice(t *testing.T) {
 		t.Fatal("a non-file reported as a terminal")
 	}
 }
+
+func TestDepsUseInvokedProgramName(t *testing.T) {
+	previous := os.Args
+	os.Args = []string{"custom-mdex"}
+	t.Cleanup(func() { os.Args = previous })
+	if got := deps(nil, nil, nil, nil).ProgramName; got != "custom-mdex" {
+		t.Fatalf("program name %q", got)
+	}
+}

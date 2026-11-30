@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -99,6 +100,48 @@ func TestLogsClearAsksAPerson(t *testing.T) {
 		if _, err := os.Stat(file); (code == 0) != os.IsNotExist(err) {
 			t.Errorf("answer %q: file %v", answer, err)
 		}
+	}
+}
+
+func TestLogsClearReportsWhatItCouldNotDelete(t *testing.T) {
+	if goruntime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a file this user cannot open")
+	}
+	d, out := helpDeps(t)
+	dir := logFixture(t, &d)
+	closed := filepath.Join(dir, mlog.SessionsDir, "20250101-000000-cli-1.log")
+	fixture := d.Diagnostics
+	d.Diagnostics = func(g Globals) (mlog.BundleOptions, error) {
+		o, err := fixture(g)
+		if err == nil {
+			if _, statErr := os.Lstat(closed); statErr != nil {
+				err = os.WriteFile(closed, []byte("x\n"), 0o000)
+			}
+		}
+		return o, err
+	}
+	if code := Execute(context.Background(), d, []string{"logs", "clear", "-f"}); code != 6 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := out.String(); !strings.Contains(got, "Deleted: 1 sessions") || !strings.Contains(got, "logs clear again") || strings.Contains(got, "-o") {
+		t.Errorf("output = %q", got)
+	}
+	var stdout bytes.Buffer
+	d.Stdout = &stdout
+	Execute(context.Background(), d, []string{"logs", "clear", "-f", "--json"})
+	var env struct {
+		Error struct {
+			Details struct {
+				Removed mlog.Removed `json:"removed"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	// the fixture writes its session again before each command
+	if err := json.Unmarshal(stdout.Bytes(), &env); err != nil || env.Error.Details.Removed.Sessions != 1 {
+		t.Errorf("json = %s (%v)", stdout.String(), err)
+	}
+	if _, err := os.Lstat(closed); err != nil {
+		t.Error("the file that could not be checked was deleted:", err)
 	}
 }
 

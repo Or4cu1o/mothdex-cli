@@ -39,7 +39,7 @@ func (r *runtime) shellCmd() *cobra.Command {
 				return r.soon("shell")
 			}
 			if r.g.JSON {
-				return usageErr("shell", "--json cannot be used with the shell")
+				return usageKey("shell", "shell_json", nil)
 			}
 			return r.runShell()
 		},
@@ -78,7 +78,7 @@ func (r *runtime) tuiCmd() *cobra.Command {
 				return r.soon("tui")
 			}
 			if r.g.JSON {
-				return usageErr("tui", "--json cannot be used with the TUI")
+				return usageKey("tui", "tui_json", nil)
 			}
 			if !r.isTTY(r.d.Stdin) || !r.isTTY(r.d.Stdout) {
 				return usageErr("tui", "%s", r.printer().T("ui.tui.needs_terminal", nil))

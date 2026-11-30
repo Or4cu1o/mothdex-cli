@@ -25,13 +25,13 @@ func parsePrefer(command string, flags []string, base app.Preference) (pref app.
 			}
 		}
 		if !ok || key == "" || len(values) == 0 {
-			return base, false, usageErr(command, "--prefer needs key=value, for example lang=En,Pt")
+			return base, false, usageKey(command, "prefer_value", nil)
 		}
 		switch key {
 		case "lang", "format", "source", "size":
 			seen[key] = append(seen[key], values...)
 		default:
-			return base, false, usageErr(command, "unknown --prefer key %q. Valid keys: lang, format, source, size", key)
+			return base, false, usageKey(command, "prefer_key", map[string]any{"key": key})
 		}
 	}
 	if v, ok := seen["lang"]; ok {
@@ -45,7 +45,7 @@ func parsePrefer(command string, flags []string, base app.Preference) (pref app.
 	}
 	if v, ok := seen["size"]; ok {
 		if len(v) != 1 || (v[0] != "smallest" && v[0] != "largest") {
-			return base, false, usageErr(command, "--prefer size takes exactly one of smallest or largest")
+			return base, false, usageKey(command, "prefer_size", nil)
 		}
 		pref.Size = app.SizePref(v[0])
 	}

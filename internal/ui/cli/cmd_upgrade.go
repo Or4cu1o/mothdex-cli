@@ -34,13 +34,13 @@ func (r *runtime) upgradeCmd() *cobra.Command {
 			}
 		}
 		if check && version != "" {
-			return usageErr("upgrade", "--check and --version cannot be combined")
+			return usageKey("upgrade", "upgrade_flags", nil)
 		}
 		return r.exec(func(ctx context.Context, s *Session) (outcome, error) {
 			u := s.Updater
 			if channel != "" {
 				if s.NewUpdater == nil {
-					return outcome{}, usageErr("upgrade", "update channel is unavailable")
+					return outcome{}, usageKey("upgrade", "upgrade_channel", nil)
 				}
 				var err error
 				u, err = s.NewUpdater(channel)

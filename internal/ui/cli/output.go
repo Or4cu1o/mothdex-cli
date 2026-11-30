@@ -203,9 +203,17 @@ func (p *printer) writeJSON(command string, data any, err error) error {
 	return enc.Encode(p.envelope(command, data, err))
 }
 
-// englishMessage is the stable English message of an error: the code text plus the service message,
-// cleaned of terminal escapes (the JSON encoder escapes the rest).
+// englishMessage keeps precise service messages and expands bare codes through the
+// embedded English catalog. Causes remain private; terminal escapes are stripped.
 func englishMessage(e *app.Error) string {
+	if e.Message == "" || e.Message == e.Code || (e.Kind != 0 && e.Message == e.Kind.String()) {
+		key := "errors." + e.Code + ".message"
+		if tr := englishErrors(); tr != nil && tr.Has(key) {
+			if message := tr.T(key, errorArgs(e)); !unfilled(message) {
+				return app.SanitizeText(message)
+			}
+		}
+	}
 	if e.Message != "" {
 		return app.SanitizeText(e.Message)
 	}
@@ -261,6 +269,11 @@ func (p *printer) renderError(err error) {
 func (p *printer) localizedMessage(ae *app.Error, args i18n.Args) string {
 	if args == nil {
 		args = errorArgs(ae)
+	}
+	if key, ok := ae.Args["detail_key"].(string); ok && p.t.Has(key) {
+		if detail := p.t.T(key, args); !unfilled(detail) {
+			args["detail"] = detail
+		}
 	}
 	key := "errors." + ae.Code + ".message"
 	if k, ok := ae.Args["message_key"].(string); ok {
@@ -470,6 +483,9 @@ func errorDetails(e *app.Error) map[string]any {
 				d[key] = v
 			}
 		}
+	}
+	if removed, ok := e.Args["removed"]; ok { // a partial `logs clear`
+		d["removed"] = removed
 	}
 	return d
 }

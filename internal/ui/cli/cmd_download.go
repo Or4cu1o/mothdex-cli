@@ -57,7 +57,7 @@ func (r *runtime) downloadCmd() *cobra.Command {
 func (r *runtime) refsFor(ctx context.Context, s *Session, args []string, f downloadFlags) ([]app.Ref, error) {
 	if f.search != "" {
 		if len(args) > 0 {
-			return nil, usageErr("download", "--search cannot be combined with entry numbers")
+			return nil, usageKey("download", "search_numbers", nil)
 		}
 		page, err := s.Svc.Search(ctx, app.SearchQuery{Text: f.search, Page: 1, Refresh: r.g.Refresh})
 		if err != nil {
@@ -69,7 +69,7 @@ func (r *runtime) refsFor(ctx context.Context, s *Session, args []string, f down
 		return []app.Ref{{Slug: page.Results[0].Slug}}, nil
 	}
 	if len(args) == 0 {
-		return nil, usageErr("download", "give at least one entry number or slug, or use --search")
+		return nil, usageKey("download", "download_ref", nil)
 	}
 	refs := make([]app.Ref, 0, len(args))
 	for _, a := range args {
@@ -85,10 +85,10 @@ func (r *runtime) refsFor(ctx context.Context, s *Session, args []string, f down
 func (r *runtime) runDownload(ctx context.Context, s *Session, args []string, f downloadFlags) (outcome, error) {
 	p := r.printer()
 	if f.link != 0 && len(f.prefer) > 0 {
-		return outcome{}, usageErr("download", "--link and --prefer cannot be used together")
+		return outcome{}, usageKey("download", "link_prefer", nil)
 	}
 	if f.boxart && f.noBoxart {
-		return outcome{}, usageErr("download", "--boxart and --no-boxart cannot be used together")
+		return outcome{}, usageKey("download", "boxart_flags", nil)
 	}
 	pref, _, err := parsePrefer("download", f.prefer, s.Prefer)
 	if err != nil {
@@ -99,7 +99,7 @@ func (r *runtime) runDownload(ctx context.Context, s *Session, args []string, f 
 		return outcome{}, err
 	}
 	if f.link != 0 && len(refs) > 1 {
-		return outcome{}, usageErr("download", "--link applies to one entry")
+		return outcome{}, usageKey("download", "link_batch", nil)
 	}
 	sel := app.LinkSelector{Index: f.link, Prefer: pref}
 	ask := r.chooserApplies(f, pref, len(refs))

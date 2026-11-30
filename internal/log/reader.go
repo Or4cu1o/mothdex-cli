@@ -185,8 +185,8 @@ type Removed struct {
 	Bundles  int `json:"bundles"`
 }
 
-// Clear deletes the sessions except current, the crash files and the bundles: only regular files
-// with the exact names this package creates (TM-22).
+// Clear deletes the sessions except current and those of running processes, the crash files and the
+// bundles: only regular files with the exact names this package creates (TM-22).
 func Clear(dir, current string) (Removed, error) {
 	var r Removed
 	var errs []error
@@ -203,11 +203,13 @@ func Clear(dir, current string) (Removed, error) {
 			if group.sub == SessionsDir && name == current+".log" {
 				continue
 			}
-			if err := os.Remove(filepath.Join(dir, group.sub, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			removed, err := remover(group.pattern)(filepath.Join(dir, group.sub, name))
+			if err != nil {
 				errs = append(errs, err)
-				continue
 			}
-			*group.n++
+			if removed {
+				*group.n++
+			}
 		}
 	}
 	return r, errors.Join(errs...)
