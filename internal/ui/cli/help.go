@@ -149,10 +149,28 @@ func (r *runtime) printHelp(c *cobra.Command) {
 	local := pflag.NewFlagSet("local", pflag.ContinueOnError)
 	c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) { local.AddFlag(f) })
 	if local.HasAvailableFlags() {
-		_, _ = fmt.Fprintln(out, "\n"+label("flags")+":\n"+strings.ReplaceAll(local.FlagUsages(), "(default ", "("+label("default")+" "))
+		_, _ = fmt.Fprintln(out, "\n"+label("flags")+":\n"+strings.ReplaceAll(helpFlagUsages(local), "(default ", "("+label("default")+" "))
 	}
 	global := c.Root().PersistentFlags()
 	if global.HasAvailableFlags() {
-		_, _ = fmt.Fprintln(out, label("global_flags")+":\n"+strings.ReplaceAll(global.FlagUsages(), "(default ", "("+label("default")+" "))
+		_, _ = fmt.Fprintln(out, label("global_flags")+":\n"+strings.ReplaceAll(helpFlagUsages(global), "(default ", "("+label("default")+" "))
 	}
+}
+
+// Hide pflag 1.1's optional boolean-value marker only in the display copy. The
+// value's Type stays bool (including default formatting), but its optional
+// IsBoolFlag method is not exposed. The original parsing flags are untouched.
+type helpFlagValue struct{ pflag.Value }
+
+func helpFlagUsages(flags *pflag.FlagSet) string {
+	display := pflag.NewFlagSet("help", pflag.ContinueOnError)
+	display.SortFlags = flags.SortFlags
+	flags.VisitAll(func(flag *pflag.Flag) {
+		copyFlag := *flag
+		if flag.Value.Type() == "bool" {
+			copyFlag.Value = helpFlagValue{flag.Value}
+		}
+		display.AddFlag(&copyFlag)
+	})
+	return display.FlagUsages()
 }
