@@ -299,7 +299,7 @@ func (s *Session) openFiles(head []byte) error {
 	if err := safeDir(sessions); err != nil {
 		return err
 	}
-	f, id, err := createNew(sessions, s.baseID(), ".log")
+	f, id, err := createSession(sessions, s.baseID())
 	if err != nil {
 		return err
 	}

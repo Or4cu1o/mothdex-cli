@@ -85,7 +85,8 @@ func sortByStem(names []string) []string {
 	return names
 }
 
-// prune removes all but the newest keep matching files, never the one named own. Best effort.
+// prune removes all but the newest keep matching files, never the one named own nor one a running
+// process holds: that one stays beyond keep until a later prune. Best effort.
 func prune(dir string, pattern *regexp.Regexp, keep int, own string) {
 	names := matching(dir, pattern)
 	excess := len(names) - keep
@@ -94,10 +95,59 @@ func prune(dir string, pattern *regexp.Regexp, keep int, own string) {
 			return
 		}
 		if n != own {
-			_ = os.Remove(filepath.Join(dir, n))
+			_, _ = removeIdle(filepath.Join(dir, n))
 			excess--
 		}
 	}
+}
+
+// removeIdle deletes path unless a process holds its lock, as every running session does on its own
+// file (logs.md section 4). It holds that lock while deleting. A file whose lock cannot be tried is
+// kept too, with the error. removed is false without an error when the file is held or already gone.
+func removeIdle(path string) (removed bool, err error) {
+	f, err := openForLock(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }() // closing releases the lock
+	if free, err := tryLock(f); !free || err != nil {
+		return false, err
+	}
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// createSession creates the file of a session and locks it for as long as it stays open. Another
+// process may delete the file between the two steps; it is then created again.
+func createSession(dir, base string) (*os.File, string, error) {
+	for range 3 {
+		f, id, err := createNew(dir, base, ".log")
+		if err != nil {
+			return nil, "", err
+		}
+		if holdFile(f, filepath.Join(dir, id+".log")) {
+			return f, id, nil
+		}
+		_ = f.Close()
+	}
+	return nil, "", fmt.Errorf("the session file in %s keeps being removed", dir)
+}
+
+// holdFile locks f and reports whether path still names it. A lock that cannot be taken never stops
+// a session: it only waits out a process that is looking at the new file.
+func holdFile(f *os.File, path string) bool {
+	_ = lockWithin(f, writeWait)
+	open, openErr := f.Stat()
+	named, namedErr := os.Lstat(path)
+	return openErr == nil && namedErr == nil && os.SameFile(open, named)
 }
 
 // createNew creates a file that did not exist, as base+ext or base-2+ext and so on, and returns it

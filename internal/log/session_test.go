@@ -291,6 +291,53 @@ func TestRetentionAndClearDeleteOnlyOurFiles(t *testing.T) {
 	}
 }
 
+func TestRetentionAndClearKeepRunningSessions(t *testing.T) {
+	dir := logDir(t)
+	running := startAt(t, 0)
+	attach(t, running, dir)
+	next := startAt(t, time.Second)
+	if err := next.Attach(AttachOptions{Dir: dir, Keep: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(running.SessionPath()) {
+		t.Fatal("retention removed the file of a running session")
+	}
+	// what `logs clear` does from a process with no session file
+	if removed, err := Clear(dir, ""); err != nil || removed.Sessions != 0 {
+		t.Fatalf("Clear with two running sessions = %+v, %v", removed, err)
+	}
+	slog.New(running.Handler()).Info("after the clear")
+	if !strings.Contains(readFile(t, running.SessionPath()), "after the clear") {
+		t.Error("the held file cannot be read or no longer receives lines")
+	}
+	if err := running.Close(); err != nil {
+		t.Fatal(err)
+	}
+	last := startAt(t, 2*time.Second)
+	if err := last.Attach(AttachOptions{Dir: dir, Keep: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(running.SessionPath()) || !exists(next.SessionPath()) {
+		t.Error("a finished session is not removed, or a running one is")
+	}
+}
+
+func TestASessionFileRemovedBeforeItIsHeldIsNotUsed(t *testing.T) {
+	dir := t.TempDir()
+	f, id, err := createNew(dir, "20261123-014700-cli-1", ".log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	path := filepath.Join(dir, id+".log")
+	if removed, err := removeIdle(path); !removed || err != nil {
+		t.Fatalf("removeIdle of a file not held yet = %v, %v", removed, err)
+	}
+	if holdFile(f, path) {
+		t.Error("a deleted file was accepted as the session file")
+	}
+}
+
 func TestShowFindsARefAndIgnoresForgedLines(t *testing.T) {
 	dir := logDir(t)
 	s := startAt(t, 0)

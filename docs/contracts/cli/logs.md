@@ -133,6 +133,9 @@ reads the last `session info` line.
   - So `sessions/` may hold more than `log.sessions_keep` files while several processes run. The excess goes at a
     later `Attach`.
   - The OS releases the lock of a crashed process, so its file becomes deletable.
+  - The lock is held while the file is deleted. A file whose lock cannot be tried (it cannot be opened, or the file
+    system refuses locks) is kept: retention says nothing, and `logs clear` reports the error. A process of v0.2.0 or
+    older holds no lock, so its file is not protected.
 - **Deletion is pattern-bound (TM-22).** Retention and `logs clear` delete only regular files whose names match the
   exact session, crash or bundle pattern, inside `sessions/`, `crash/` and `bundles/`. They never recurse, never
   follow links and never touch `paths.logs` itself.
