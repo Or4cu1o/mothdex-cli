@@ -37,7 +37,7 @@ Exit codes ([`cli-output.md`](../../docs/contracts/cli/cli-output.md) §4.1):
 | 0 | normal exit or SIGTERM/SIGINT |
 | 1 | internal error (a panic is logged with its stack) |
 | 2 | configuration error: configuration, flags or profile |
-| 8 | SDL2 missing or too old, or no display (also when SDL would fall back to `offscreen` or `dummy` without being asked to) |
+| 8 | SDL2 missing or too old (`sdl_unavailable`), or no display (`no_display`, also when SDL would fall back to `offscreen` or `dummy` without being asked to) |
 
 Releases before 0.2.0 used 1 for SDL, 2 for configuration and 3 for internal errors. A failure of a start is written
 to the session log and to stderr.

@@ -6,8 +6,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -119,6 +123,53 @@ func TestTheSessionHeaderNeverHoldsAPathOrAnUnknownValue(t *testing.T) {
 		header, _, _ := strings.Cut(readFile(t, onlyFile(t, home, "latest.log")), "\n")
 		if !strings.Contains(header, "<redacted>") || strings.Contains(header, "private-dir") {
 			t.Errorf("%v: header %q", args, header)
+		}
+	}
+}
+
+// Exit 8 says what to act on, never "internal" (T-119 S1): the code, what to do and the same code in the log. A
+// driver SDL does not have is a screen that cannot be opened.
+func TestAStartWithNoScreenToOpenIsNotAnInternalError(t *testing.T) {
+	if _, err := sdl.Open(); err != nil {
+		t.Skipf("no SDL2 here: %v", err)
+	}
+	home := isolate(t)
+	api := httptest.NewServer(http.HandlerFunc(http.NotFound)) // never the real API
+	defer api.Close()
+	t.Setenv("MOTHDEX_API_BASE_URL", api.URL)
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"mothdex-gui", "--driver", "nosuchdriver", "--lang", "en_us"}, &out, &errOut); code != exitSDL {
+		t.Fatalf("exit %d, want %d (stderr %q)", code, exitSDL, errOut.String())
+	}
+	ref := refOf(t, errOut.String())
+	for _, want := range []string{"code: no_display", "mothdex tui"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("stderr lacks %q: %q", want, errOut.String())
+		}
+	}
+	if log := readFile(t, onlyFile(t, home, "latest.log")); !strings.Contains(log, "ref="+ref+" code=no_display cmd=gui") {
+		t.Errorf("latest.log lacks the line of %s:\n%s", ref, log)
+	}
+}
+
+// The two codes of exit 8: an SDL2 that cannot be used, or one that could not open the window.
+func TestTheCodeOfAStartFailure(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		exit int
+		want string
+	}{
+		{sdl.ErrNotFound, exitSDL, "sdl_unavailable"},
+		{sdl.ErrSearchPath, exitSDL, "sdl_unavailable"},
+		{sdl.ErrIncompatible, exitSDL, "sdl_unavailable"},
+		{sdl.ErrTooOld, exitSDL, "sdl_unavailable"},
+		{sdl.ErrNoDisplay, exitSDL, "no_display"},
+		{errors.New("SDL_CreateWindow: no video mode"), exitSDL, "no_display"},
+		{errors.New("a font that does not parse"), exitInternal, "internal"},
+	} {
+		if got := startFailureCode(c.exit, fmt.Errorf("start: %w", c.err)); got != c.want {
+			t.Errorf("%v (exit %d): %q, want %q", c.err, c.exit, got, c.want)
 		}
 	}
 }

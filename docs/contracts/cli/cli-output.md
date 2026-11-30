@@ -119,6 +119,8 @@ in the CLI.
 | 2 | configuration error: bad config file, flag or profile, before the window opens |
 | 8 | SDL2 missing or too old, or no display |
 
+- **`error.code` of exit 8:** `sdl_unavailable` (SDL2) or `no_display` (the screen), defined in gui.md §5. They are
+  the GUI's own i18n keys and are in no CLI table.
 - **Exit 2 from a runtime crash.** The Go runtime itself exits 2 when a panic escapes in a goroutine other than the main
   one, so an exit 2 can also be a crash. The session log tells which: with a crash, the trace is in the session file
   (logs.md §5).

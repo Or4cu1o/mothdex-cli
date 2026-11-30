@@ -57,9 +57,14 @@ func runGUI(o options, logs *mlog.Session, stderr io.Writer) (code int) {
 		log.Warn(w)
 	}
 	fail := func(code int, err error) int {
-		ref := recordError(log, app.CodeInternal, fmt.Sprintf("gui: stopped with exit code %d", code), err)
+		errCode := startFailureCode(code, err)
+		ref := recordError(log, errCode, fmt.Sprintf("gui: stopped with exit code %d", code), err)
 		_, _ = fmt.Fprintf(stderr, "mothdex-gui: %v\n", err)
-		support(stderr, sess.T, app.CodeInternal, ref, logs.LogPath())
+		if code == exitSDL { // no window to say it in: what happened and what to do, in the interface language
+			args := i18n.Args{"version": sdl.MinimumVersion().String()}
+			_, _ = fmt.Fprintf(stderr, "  %s\n  %s\n", sess.T.T("errors."+errCode+".message", args), sess.T.T("errors."+errCode+".hint", args))
+		}
+		support(stderr, sess.T, errCode, ref, logs.LogPath())
 		return code
 	}
 
