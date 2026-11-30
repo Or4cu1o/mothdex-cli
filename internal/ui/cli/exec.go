@@ -76,12 +76,12 @@ func (r *runtime) local(fn func(p *printer) (any, func(p *printer), error)) erro
 func parseRef(command, arg string, forceSlug bool) (app.Ref, error) {
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
-		return app.Ref{}, usageErr(command, "an entry number or slug is required")
+		return app.Ref{}, usageKey(command, "ref_required", nil)
 	}
 	if !forceSlug {
 		if n, err := strconv.Atoi(arg); err == nil {
 			if n < 1 {
-				return app.Ref{}, usageErr(command, "the entry number starts at 1")
+				return app.Ref{}, usageKey(command, "ref_index", nil)
 			}
 			return app.Ref{Index: n}, nil
 		}

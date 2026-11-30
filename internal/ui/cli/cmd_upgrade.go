@@ -29,7 +29,7 @@ func (r *runtime) upgradeCmd() *cobra.Command {
 	var version, channel string
 	c := &cobra.Command{Use: "upgrade", Aliases: []string{"update"}, Short: "Update a managed installation", Long: "Verify and update all installed Mothdex components. A specific version permits an explicitly confirmed downgrade.", Example: "mdex upgrade\nmdex upgrade --check\nmdex upgrade --channel beta\nmdex upgrade --version 0.2.0 -f", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
 		if check && version != "" {
-			return usageErr("upgrade", "--check and --version cannot be combined")
+			return usageKey("upgrade", "upgrade_flags", nil)
 		}
 		if !check && !r.g.Force && (r.g.JSON || !r.canPrompt()) {
 			return &app.Error{Code: app.CodeConfirmationNeeded, Message: "upgrade needs confirmation or -f"}
@@ -38,7 +38,7 @@ func (r *runtime) upgradeCmd() *cobra.Command {
 			u := s.Updater
 			if channel != "" {
 				if s.NewUpdater == nil {
-					return outcome{}, usageErr("upgrade", "update channel is unavailable")
+					return outcome{}, usageKey("upgrade", "upgrade_channel", nil)
 				}
 				var err error
 				u, err = s.NewUpdater(channel)

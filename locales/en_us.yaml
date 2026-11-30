@@ -467,8 +467,9 @@ ui:
         Use mothdex config set <key> <value> to save an override.
       config_columns: 'Key | Accepted values | Default | Environment'
       config_footer: |-
-        Automatic update checks send no version or identifier. Disable with update.check=false or MOTHDEX_NO_UPDATE_CHECK=1.
         profile.folders.<platform> | relative folder name | profile default | —
+
+        Automatic update checks send no version or identifier. Disable with update.check=false or MOTHDEX_NO_UPDATE_CHECK=1.
         Empty paths use platform-specific directories. interface.language accepts auto or a locale such as en_us/pt_br.
       error_reference: 'Error reference'
       error_columns: '| Code | Meaning | How to fix |'
@@ -493,6 +494,27 @@ ui:
         TUI     mdex tui                     Full-screen keyboard navigation
         GUI     mdex gui, or mothdex-gui     Gamepad interface for RetroBat, Batocera and similar systems
     warning: 'warning'
+    usage_details:
+      prefer_key: 'Unknown --prefer key "{key}". Valid keys: lang, format, source, size'
+      help_topic: 'Unknown help topic: {topic}'
+      gui_json: '--json cannot be used with the GUI'
+      gui_missing: 'mothdex-gui is missing; reinstall without -NoGui / --no-gui, or use mothdex tui'
+      shell_json: '--json cannot be used with the shell'
+      tui_json: '--json cannot be used with the TUI'
+      prefer_value: '--prefer needs key=value, for example lang=En,Pt'
+      prefer_size: '--prefer size takes exactly one of smallest or largest'
+      upgrade_flags: '--check and --version cannot be combined'
+      upgrade_channel: 'update channel is unavailable'
+      search_sort: '--sort takes relevance, title or size'
+      search_page: '--page starts at 1'
+      random_count: '--count takes 1 to 20'
+      search_numbers: '--search cannot be combined with entry numbers'
+      download_ref: 'give at least one entry number or slug, or use --search'
+      link_prefer: '--link and --prefer cannot be used together'
+      boxart_flags: '--boxart and --no-boxart cannot be used together'
+      link_batch: '--link applies to one entry'
+      ref_required: 'an entry number or slug is required'
+      ref_index: 'the entry number starts at 1'
     usage_root_hint: 'Run "mothdex --help".'
     name: 'Name'
     brand: 'Brand'

@@ -466,8 +466,9 @@ ui:
         Use mothdex config set <chave> <valor> para salvar uma configuração.
       config_columns: 'Chave | Valores aceitos | Padrão | Ambiente'
       config_footer: |-
-        As verificações de atualização não enviam versão nem identificador. Desligue com update.check=false ou MOTHDEX_NO_UPDATE_CHECK=1.
         profile.folders.<plataforma> | nome relativo da pasta | padrão do perfil | —
+
+        As verificações de atualização não enviam versão nem identificador. Desligue com update.check=false ou MOTHDEX_NO_UPDATE_CHECK=1.
         Caminhos vazios usam pastas específicas do sistema. interface.language aceita auto ou um idioma como en_us/pt_br.
       error_reference: 'Referência de erros'
       error_columns: '| Código | Significado | Como corrigir |'
@@ -492,6 +493,27 @@ ui:
         TUI     mdex tui                     Tela cheia, navegação por teclado
         GUI     mdex gui, ou mothdex-gui     Interface com gamepad para RetroBat, Batocera e similares
     warning: 'aviso'
+    usage_details:
+      prefer_key: 'Chave --prefer desconhecida "{key}". Chaves válidas: lang, format, source, size'
+      help_topic: 'Tópico de ajuda desconhecido: {topic}'
+      gui_json: '--json não pode ser usado com a GUI'
+      gui_missing: 'mothdex-gui não está instalado; reinstale sem -NoGui / --no-gui, ou use mothdex tui'
+      shell_json: '--json não pode ser usado com o shell'
+      tui_json: '--json não pode ser usado com a TUI'
+      prefer_value: '--prefer precisa de chave=valor, por exemplo lang=En,Pt'
+      prefer_size: '--prefer size aceita apenas smallest ou largest'
+      upgrade_flags: '--check e --version não podem ser combinados'
+      upgrade_channel: 'o canal de atualização não está disponível'
+      search_sort: '--sort aceita relevance, title ou size'
+      search_page: '--page começa em 1'
+      random_count: '--count aceita de 1 a 20'
+      search_numbers: '--search não pode ser combinado com números de entradas'
+      download_ref: 'informe ao menos um número ou slug de entrada, ou use --search'
+      link_prefer: '--link e --prefer não podem ser usados juntos'
+      boxart_flags: '--boxart e --no-boxart não podem ser usados juntos'
+      link_batch: '--link se aplica a uma entrada'
+      ref_required: 'é necessário um número ou slug de entrada'
+      ref_index: 'o número da entrada começa em 1'
     usage_root_hint: 'Execute "mothdex --help".'
     name: 'Nome'
     brand: 'Marca'
