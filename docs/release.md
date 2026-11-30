@@ -147,7 +147,8 @@ These are repository settings, not files, and need the owner's approval:
    cannot be used while every agent works under the owner identity (D28 1c: GitHub does not let an author approve their
    own PR).
 
-The ordered owner steps for the first release (gates, tag, approval, verification of the published assets, rollback) are in
+The ordered steps of a release (gates, tag, approval, verification of the published assets, rollback) are in
+[release-checklist.md](release-checklist.md). The record of the first release is in
 [release-v0.1.0-checklist.md](release-v0.1.0-checklist.md).
 
 ## Update

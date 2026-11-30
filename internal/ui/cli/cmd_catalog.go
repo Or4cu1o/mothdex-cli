@@ -57,10 +57,10 @@ func (r *runtime) searchCmd() *cobra.Command {
 
 func (r *runtime) runSearch(ctx context.Context, s *Session, text string, f searchFlags) (outcome, error) {
 	if f.sort != "relevance" && f.sort != "title" && f.sort != "size" {
-		return outcome{}, usageErr("search", "--sort takes relevance, title or size")
+		return outcome{}, usageKey("search", "search_sort", nil)
 	}
 	if f.page < 1 {
-		return outcome{}, usageErr("search", "--page starts at 1")
+		return outcome{}, usageKey("search", "search_page", nil)
 	}
 	q := app.SearchQuery{Text: text, Platforms: splitList(f.platforms), Regions: splitList(f.regions), Serial: f.serial,
 		Page: f.page, PageSize: f.pageSize, Sort: app.SortKey(f.sort), Refresh: r.g.Refresh}
@@ -380,7 +380,7 @@ func (r *runtime) randomCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return r.exec(func(ctx context.Context, s *Session) (outcome, error) {
 				if count < 1 || count > 20 {
-					return outcome{}, usageErr("random", "--count takes 1 to 20")
+					return outcome{}, usageKey("random", "random_count", nil)
 				}
 				res, err := s.Svc.Random(ctx, app.RandomQuery{Filters: mothdex.Filters{Platforms: splitList(platforms), Regions: splitList(regions), Serial: serial}, Count: count})
 				if err != nil {

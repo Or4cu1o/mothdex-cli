@@ -4,7 +4,6 @@ package compose
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -287,14 +286,7 @@ func dirExists(p string) bool {
 }
 
 // configFailure maps a configuration error to the stable invalid_config / usage codes.
-func configFailure(err error) error {
-	var ce *config.Error
-	if errors.As(err, &ce) {
-		return &app.Error{Code: ce.Code(), Message: ce.Reason, Cause: err,
-			Args: map[string]any{"key": ce.Key, "value": ce.Value, "source": string(ce.Source)}}
-	}
-	return &app.Error{Code: app.CodeInvalidConfig, Message: "cannot read the configuration", Cause: err}
-}
+func configFailure(err error) error { return app.ConfigError(err) }
 
 func wrapInternal(err error) error {
 	return &app.Error{Code: app.CodeInternal, Message: "cannot start", Cause: err}

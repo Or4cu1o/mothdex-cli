@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +74,14 @@ func refOf(t *testing.T, stderr string) string {
 	return m[1]
 }
 
+// shownHome is what a shown path starts with instead of the user's folder (logs.md section 5).
+func shownHome() string {
+	if runtime.GOOS == "windows" {
+		return "%LocalAppData%"
+	}
+	return "~"
+}
+
 // A Port shows no terminal: a configuration that does not load still leaves a log, in the default folder and
 // never in a folder the bad file names (T-110 TM-27), with the ref that stderr shows.
 func TestAnInvalidConfigurationIsLoggedInTheDefaultFolderOnly(t *testing.T) {
@@ -84,7 +93,7 @@ func TestAnInvalidConfigurationIsLoggedInTheDefaultFolderOnly(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	ref := refOf(t, errOut.String())
-	if !strings.Contains(errOut.String(), "code: invalid_config") || !strings.Contains(errOut.String(), "log: ~") {
+	if !strings.Contains(errOut.String(), "code: invalid_config") || !strings.Contains(errOut.String(), "log: "+shownHome()) {
 		t.Errorf("stderr lacks the code or the log: %q", errOut.String())
 	}
 	log := readFile(t, onlyFile(t, home, "sessions/"))
@@ -284,7 +293,7 @@ func TestExportLogsWritesTheBundleAndShowsItWithoutTheHomeFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = logs.Close() }()
-	if !strings.HasPrefix(shown, "~") || strings.Contains(shown, home) {
+	if !strings.HasPrefix(shown, shownHome()) || strings.Contains(shown, home) {
 		t.Errorf("shown path %q", shown)
 	}
 	z, err := zip.OpenReader(onlyFile(t, home, "bundles/"))

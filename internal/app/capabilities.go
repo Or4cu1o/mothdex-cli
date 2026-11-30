@@ -42,7 +42,7 @@ type ConfigSource struct {
 func (s *Service) loadConfig() (config.Result, error) {
 	res, err := config.Load(config.Options{File: s.cfg.File, Environ: s.cfg.Environ, Flags: s.cfg.Flags, Force: true})
 	if err != nil {
-		return config.Result{}, configError(err)
+		return config.Result{}, ConfigError(err)
 	}
 	return res, nil
 }
@@ -54,7 +54,7 @@ func (s *Service) ConfigGet(key string) (Setting, error) {
 		return Setting{}, err
 	}
 	st, gerr := res.Get(key)
-	return st, configError(gerr)
+	return st, ConfigError(gerr)
 }
 
 // ConfigList returns every effective value.
@@ -75,7 +75,7 @@ func (s *Service) ConfigSet(key, value string) error {
 	if s.cfg.File == "" {
 		return newError(CodeInvalidConfig, "there is no config file path")
 	}
-	return configError(config.Set(s.cfg.File, key, value))
+	return ConfigError(config.Set(s.cfg.File, key, value))
 }
 
 // ConfigReset removes a key (or "all") from the config file.
@@ -83,12 +83,12 @@ func (s *Service) ConfigReset(key string) error {
 	if s.cfg.File == "" {
 		return newError(CodeInvalidConfig, "there is no config file path")
 	}
-	return configError(config.Reset(s.cfg.File, key))
+	return ConfigError(config.Reset(s.cfg.File, key))
 }
 
-// configError maps a config.Error to the stable codes: an unknown key is a usage error, any other
+// ConfigError maps a config.Error to the stable codes: an unknown key is a usage error, any other
 // bad value or file is invalid_config (both exit 2).
-func configError(err error) error {
+func ConfigError(err error) error {
 	if err == nil {
 		return nil
 	}

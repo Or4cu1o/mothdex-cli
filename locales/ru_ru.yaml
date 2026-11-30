@@ -107,7 +107,7 @@ ui:
     clear_ask: 'Удалить сессии, файлы сбоев и архивы в {path}? [y/N]'
     cleared: 'Удалено: сессий {sessions}, файлов сбоев {crashes}, архивов {bundles}.'
     clear_partial: 'Некоторые файлы журналов не удалось удалить. Удалено: сессий {sessions}, файлов сбоев {crashes}, архивов {bundles}.'
-    clear_partial_hint: 'Проверьте права на файлы в {path} и снова выполните mothdex logs clear. --verbose покажет причину.'
+    clear_partial_hint: 'Проверьте права на файлы в {path} (запуск через sudo может оставить файлы, которые вы не можете открыть) и снова выполните mothdex logs clear. --verbose покажет причину.'
     column:
       session: 'Сессия'
       started: 'Начало'
@@ -120,6 +120,7 @@ ui:
 
       Чтобы сообщить об ошибке: запишите ref, выполните mothdex logs bundle, проверьте zip и приложите его
       https://github.com/Or4cu1o/mothdex-cli/issues/new?template=bug.yml
+      После запуска через sudo может остаться журнал, принадлежащий root: mothdex logs clear не сможет его удалить.
   storage:
     rom_root_in_ram: 'Папка игр находится на RAM-диске: загруженные игры будут потеряны после перезагрузки.'
     data_dir_in_ram: 'Папка данных находится на RAM-диске: история, кэш и настройки будут потеряны после перезагрузки.'
@@ -190,6 +191,27 @@ ui:
       many: '{count} файлов'
       other: '{count} файла'
   cli:
+    usage_details:
+      prefer_key: 'Неизвестный ключ --prefer "{key}". Допустимые ключи: lang, format, source, size'
+      help_topic: 'Неизвестная тема справки: {topic}'
+      gui_json: '--json нельзя использовать с GUI'
+      gui_missing: 'mothdex-gui не установлен; переустановите без -NoGui / --no-gui или используйте mothdex tui'
+      shell_json: '--json нельзя использовать с оболочкой'
+      tui_json: '--json нельзя использовать с TUI'
+      prefer_value: '--prefer требует ключ=значение, например lang=En,Pt'
+      prefer_size: '--prefer size принимает только smallest или largest'
+      upgrade_flags: '--check и --version нельзя сочетать'
+      upgrade_channel: 'канал обновления недоступен'
+      search_sort: '--sort принимает relevance, title или size'
+      search_page: '--page начинается с 1'
+      random_count: '--count принимает от 1 до 20'
+      search_numbers: '--search нельзя сочетать с номерами записей'
+      download_ref: 'укажите хотя бы один номер или slug записи либо используйте --search'
+      link_prefer: '--link и --prefer нельзя использовать вместе'
+      boxart_flags: '--boxart и --no-boxart нельзя использовать вместе'
+      link_batch: '--link применяется к одной записи'
+      ref_required: 'необходим номер или slug записи'
+      ref_index: 'номер записи начинается с 1'
     warning: 'предупреждение'
     usage_root_hint: 'Выполните "mothdex --help".'
     name: 'Название'
