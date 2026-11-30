@@ -15,6 +15,7 @@ import (
 )
 
 var permissionless = mlog.Permissionless
+var effectiveUID = os.Geteuid
 
 func isReparse(_ os.FileInfo) bool { return false }
 func trustedDir(dir string) (string, error) {
@@ -26,7 +27,7 @@ func trustedDir(dir string) (string, error) {
 		return "untrusted_dir", fmt.Errorf("unsafe install directory")
 	}
 	sys, ok := st.Sys().(*syscall.Stat_t)
-	if !ok || int64(sys.Uid) != int64(os.Geteuid()) {
+	if !ok || int64(sys.Uid) != int64(effectiveUID()) {
 		return "not_owner", fmt.Errorf("install directory owner differs")
 	}
 	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {

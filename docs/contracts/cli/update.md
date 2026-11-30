@@ -219,9 +219,14 @@ only a warning.
      `mothdex.exe`, `mothdex-gui.exe`, `SDL2.dll` and `<alias>.exe` followed by `.old`, `.old-*` or `.failed`. It also
      deletes `.mothdex-update-*` folders older than 1 h whose lock is free. It also deletes regular files matching
      `^\.mothdex-(write-probe|json)-[0-9]+$` that are older than 1 h, while holding the update lock: the leftovers of
-     an `Apply` that crashed.
+     an `Apply` that crashed. Under the same lock, it removes directories matching
+     `^\.mothdex-licenses\.(new|old)\.[0-9]+$` older than 1 h only through the notice-folder validation in §4:
+     unknown entries, links or reparse points preserve the whole folder. Licence leftovers are removed only when
+     `mothdex-licenses` is present and passes the same validation. If it is missing, restore the newest valid
+     numeric `.mothdex-licenses.old.*` backup first; without one, preserve the leftovers.
    - **TM-35:** only regular files, never reparse points or links, and only exact names: never a broader glob. A
-     locked file stays and is retried at the next start. Failures go to the log.
+     locked file stays and is retried at the next start. Licence folders go through the whole-folder validation in
+     §4 before recovery or removal. Failures go to the log.
 
 ## 5. Automatic check, cache and the 24 h rule
 
@@ -270,7 +275,9 @@ only a warning.
 - **`update_failed`** (exit 9): `details.reason` is one of `in_progress`, `gui_missing`, `gui_not_eligible`,
   `swap_failed` or `check_failed`, and `details.restored` is a bool.
 - **Reused codes:** `integrity`, `size_mismatch`, `network`, `untrusted_redirect`, `not_found`, and
-  `confirmation_required` (`--json` without `-f`).
+  `confirmation_required` (`--json` or no interactive terminal, without `-f`). Option errors (including an explicit
+  `--version` or channel) and the managed-install gate are reported before noninteractive confirmation is required;
+  these checks send no requests.
 - **Time limits (Crivo M1).**
   - Network: `ResponseHeaderTimeout` 15 s, and a 30 s idle limit on each body.
   - An interactive `Check` or `upgrade --check` gets 30 s; the background check keeps 3 s.
@@ -279,8 +286,9 @@ only a warning.
 - **`details.restored`** is `true` whenever the previous version is in place: a failure before the first rename, or
   a complete rollback. It is `false` only when a rollback step failed, and only then is the hint the install command.
   - **Exception: `reason: gui_missing`.** The release has no GUI archive for this machine, so nothing moved
-    (`restored: true`). The hint is still the install command, because only the installer can turn this into a
-    CLI-only install. It is reported only after the signature of `checksums.txt` verified (§3 step 2).
+    (`restored: true`). The hint says the previous version is still installed, followed by the install command,
+    because only the installer can turn this into a CLI-only install. It is reported only after the signature of
+    `checksums.txt` verified (§3 step 2).
   - **No `swapped` field.** `restored` already tells whether the previous version is in place, so front ends decide
     from `restored` and `reason` alone (agreed with Vitral and Forja).
 - **`upgrade --json` data:** `{current, latest, available, updated, channel, signature, restart_required, notes,

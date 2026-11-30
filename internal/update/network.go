@@ -49,7 +49,8 @@ func newClient(in *http.Client) *http.Client {
 	return c
 }
 func (u *Updater) request(ctx context.Context, path string, limit int64, latest bool, progress ...func(int64, int64)) ([]byte, string, error) {
-	ctx, cancel := context.WithCancel(ctx)
+	parent := ctx
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	timer := u.startTimer(30*time.Second, cancel)
 	defer timer.Stop()
@@ -64,6 +65,9 @@ func (u *Updater) request(ctx context.Context, path string, limit int64, latest 
 	req.Header.Set("User-Agent", "mothdex")
 	resp, err := c.Do(req)
 	if err != nil {
+		if errors.Is(parent.Err(), context.Canceled) {
+			return nil, "", failure(app.CodeCanceled, "canceled", parent.Err())
+		}
 		code := app.CodeNetwork
 		if errors.Is(err, errRedirect) {
 			code = app.CodeUntrustedRedirect
@@ -95,6 +99,9 @@ func (u *Updater) request(ctx context.Context, path string, limit int64, latest 
 		reader = &downloadProgress{r: reader, total: total, notify: progress[0]}
 	}
 	b, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil && errors.Is(parent.Err(), context.Canceled) {
+		return nil, "", failure(app.CodeCanceled, "canceled", parent.Err())
+	}
 	if err != nil && ctx.Err() != nil {
 		return nil, "", failure(app.CodeNetwork, "timeout", err)
 	}
