@@ -497,6 +497,8 @@ func TestNoDisplayFallbackOnlyWhenNobodyChoseTheDriver(t *testing.T) {
 		{"--driver", "dummy", "dummy", nil, false},
 		{"SDL_VIDEODRIVER", "offscreen", "", map[string]string{"SDL_VIDEODRIVER": "offscreen"}, false},
 		{"SDL_VIDEO_DRIVER", "dummy", "", map[string]string{"SDL_VIDEO_DRIVER": "dummy"}, false},
+		{"a list that names it, in any case", "offscreen", "", map[string]string{"SDL_VIDEODRIVER": "wayland,Offscreen"}, false},
+		{"SDL_VIDEO_DRIVER that SDL2 did not read", "offscreen", "", map[string]string{"SDL_VIDEO_DRIVER": "wayland"}, true},
 		{"a Port on KMS", "kmsdrm", "", nil, false},
 		{"a Port on a vendor driver", "mali", "", nil, false},
 		{"X11", "x11", "", nil, false},

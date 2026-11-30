@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	gdraw "github.com/Or4cu1o/mothdex-cli/internal/ui/gui/draw"
@@ -70,17 +71,23 @@ type Backend struct {
 }
 
 // videoDriverVars are the variables a person chooses SDL's video driver with; the second is the SDL3 name, which
-// sdl2-compat also reads.
+// SDL2 does not read and sdl2-compat does.
 var videoDriverVars = []string{"SDL_VIDEODRIVER", "SDL_VIDEO_DRIVER"}
 
 // noDisplayFallback reports whether SDL, left to choose, ended on a driver that shows nothing: with no display, or a
 // dead one, it falls back to offscreen (or dummy) and the program would run unseen until something killed it. A
-// driver somebody asked for, with --driver or one of videoDriverVars, is kept whatever it is.
+// driver somebody asked for, with --driver or by name in one of videoDriverVars, is kept whatever it is. A variable
+// that names only other drivers did not choose this one: SDL did not read it.
 func noDisplayFallback(chosen, forced string, getenv func(string) string) bool {
 	if forced != "" || (chosen != "offscreen" && chosen != "dummy") {
 		return false
 	}
-	return !slices.ContainsFunc(videoDriverVars, func(name string) bool { return getenv(name) != "" })
+	return !slices.ContainsFunc(videoDriverVars, func(name string) bool {
+		// SDL reads a comma separated list of drivers and ignores their case.
+		return slices.ContainsFunc(strings.Split(getenv(name), ","), func(driver string) bool {
+			return strings.EqualFold(driver, chosen)
+		})
+	})
 }
 
 // OpenBackend starts SDL's video and game controller subsystems, adds the controller mappings and opens a
