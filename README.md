@@ -101,6 +101,7 @@ Project history is in [CHANGELOG.md](CHANGELOG.md).
 
 Managed installations update all installed components with `mdex upgrade`. Use `mdex upgrade --check` to check first,
 `mdex upgrade -f` for an unattended update, or `mdex upgrade --version X.Y.Z -f` to select an exact version.
+Without a terminal, installation eligibility and the channel are checked before asking for `-f`.
 Archives are always checked against the release SHA-256 manifest; the origin verification result is shown before installation.
 A failed version check restores the previous binaries. After an update, exit and reopen any shell, TUI or GUI session.
 

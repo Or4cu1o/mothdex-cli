@@ -33,3 +33,7 @@ and incomplete rollback retain explicit installer hints. Rollback success select
 `Unavailable(reason)` constructs the same producer error for front-end composition failures. Usage and confirmation
 errors retain their actionable code hints; network failures include connection/retry guidance. A missing GUI asset
 is reported only after verifying the checksums manifest signature, so an altered manifest cannot select installer advice.
+
+Check distinguishes caller cancellation from a stalled response. Cleanup also retires numeric licence staging and
+backup folders older than one hour under the update lock, preserving folders containing unknown entries or links.
+The missing-GUI hint confirms that the previous version remains installed before giving the install command.

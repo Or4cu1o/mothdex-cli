@@ -123,8 +123,8 @@ func (u *Updater) Apply(ctx context.Context, o ApplyOptions) (result Result, err
 			return result, nil
 		}
 	}
-	if !validVersion(version) {
-		return result, failure(app.CodeUsage, "version", nil)
+	if err := ValidateVersion(version); err != nil {
+		return result, err
 	}
 	downgrade := compare(version, u.o.Current) < 0
 	if downgrade && !o.AllowDowngrade {
