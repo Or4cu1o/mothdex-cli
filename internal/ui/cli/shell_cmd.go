@@ -4,7 +4,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Or4cu1o/mothdex-cli/internal/app"
-	"github.com/Or4cu1o/mothdex-cli/internal/i18n"
 )
 
 // startupOnly are the flags a Shell line cannot change: the service reads them once when it opens
@@ -18,7 +17,7 @@ func (r *runtime) rejectStartupFlags(c *cobra.Command) error {
 	}
 	for _, name := range startupOnly {
 		if f := c.Flags().Lookup(name); f != nil && f.Changed {
-			return usageErr(r.cmd, "%s", r.printer().T("ui.shell.flag_startup_only", i18n.Args{"flag": "--" + name}))
+			return usageDetail(r.cmd, "ui.shell.flag_startup_only", map[string]any{"flag": "--" + name})
 		}
 	}
 	return nil
@@ -81,7 +80,7 @@ func (r *runtime) tuiCmd() *cobra.Command {
 				return usageKey("tui", "tui_json", nil)
 			}
 			if !r.isTTY(r.d.Stdin) || !r.isTTY(r.d.Stdout) {
-				return usageErr("tui", "%s", r.printer().T("ui.tui.needs_terminal", nil))
+				return usageDetail("tui", "ui.tui.needs_terminal", nil)
 			}
 			return r.runTUI()
 		},

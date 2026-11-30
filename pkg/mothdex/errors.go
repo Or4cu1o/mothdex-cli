@@ -50,6 +50,7 @@ func (k Kind) String() string {
 type Error struct {
 	Kind       Kind
 	Op         string        // "search", "entry", ...
+	Host       string        // validated unrelated redirect target hostname only; otherwise empty
 	HTTPStatus int           // 0 for transport errors
 	Code       string        // upstream info.error code (ENTRY_NOT_FOUND, ...); empty for the old message form
 	Message    string        // info.message, old info.error text or transport text; untrusted, capped, for logs/UI only

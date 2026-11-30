@@ -67,7 +67,7 @@ var errRedirectRefused = errors.New("redirect refused")
 
 // refusedRedirect carries the host of the refused target (never the full URL, which may hold
 // credentials or a token) and matches errRedirectRefused.
-type refusedRedirect struct{ host string }
+type refusedRedirect struct{ host, targetHost string }
 
 func (e *refusedRedirect) Error() string        { return "redirect to " + e.host + " refused" }
 func (e *refusedRedirect) Is(target error) bool { return target == errRedirectRefused }
@@ -75,7 +75,7 @@ func (e *refusedRedirect) Is(target error) bool { return target == errRedirectRe
 // sameHostRedirects follows a redirect only within the origin of the original request (same
 // scheme, host and effective port) and for at most three hops.
 func sameHostRedirects(req *http.Request, via []*http.Request) error {
-	refuse := &refusedRedirect{host: cleanMessage(req.URL.Hostname())}
+	refuse := &refusedRedirect{host: cleanMessage(req.URL.Hostname()), targetHost: req.URL.Hostname()}
 	if len(via) > maxRedirects {
 		return refuse
 	}

@@ -10,12 +10,16 @@ errors:
     message: 'Não foi possível concluir a atualização.'
     hint: 'Reinstale com o comando oficial: {install_command}'
   usage:
+    unknown_setting: 'Configuração desconhecida: {key}.'
     message: 'Uso inválido: {detail}'
     hint: 'Execute "mothdex {command} --help".'
   invalid_config:
+    file_message: 'Não foi possível ler, interpretar ou gravar o arquivo de configuração.'
+    file_hint: 'Confira as permissões e a sintaxe YAML do arquivo de configuração e tente novamente.'
     message: 'Configuração inválida {key}={value} (origem: {source}).'
     hint: 'Execute "mothdex config reset {key}".'
   invalid_request:
+    generic_message: 'O servidor recusou a requisição.'
     message: 'Requisição inválida: {detail}.'
     hint: 'Confira o slug, os filtros e os valores informados.'
   confirmation_required:
@@ -42,6 +46,7 @@ errors:
     message: 'O servidor pediu para diminuirmos o ritmo.'
     hint: 'Aguarde {retry_after} e tente de novo.'
   upstream:
+    generic_message: 'O servidor não conseguiu concluir a requisição.'
     message: 'O servidor teve um problema (HTTP {status}).'
     hint: 'Tente de novo em alguns minutos.'
   api_incompatible:
@@ -51,6 +56,7 @@ errors:
     message: 'Download recusado de {host}.'
     hint: 'Só {allowed} é confiável.'
   untrusted_redirect:
+    generic_message: 'O servidor redirecionou para um endereço não confiável.'
     message: 'O servidor redirecionou para {host}, que não é confiável.'
     hint: 'Nada foi enviado para lá. Tente de novo mais tarde; se persistir, relate o problema.'
   size_mismatch:

@@ -302,6 +302,16 @@ func TestRefusedRedirectIsUntrustedRedirect(t *testing.T) {
 				if !errors.As(err, &e) || e.Kind != KindUntrustedRedirect {
 					t.Fatalf("call %d: want KindUntrustedRedirect, got %v", call, err)
 				}
+				wantHost := ""
+				if tt.name == "other host" {
+					wantHost = "localhost"
+				}
+				if e.Host != wantHost {
+					t.Fatalf("redirect Host=%q want %q", e.Host, wantHost)
+				}
+				if tt.name != "other host" && strings.Contains(e.Message, "127.0.0.1") {
+					t.Fatal("configured API IP in redirect message")
+				}
 				if strings.Contains(e.Message, "secret") || e.RetryAfter != 0 {
 					t.Fatalf("message %q must name the host only, and no cooldown", e.Message)
 				}

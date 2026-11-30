@@ -3,6 +3,10 @@ locale:
   name: '简体中文'
   iso_code: 'zh-CN'
   status: 'best effort: only the keys below are translated; the rest falls back to en_us'
+errors:
+  untrusted_redirect:
+    message: '服务器重定向到了不受信任的主机 {host}。'
+    generic_message: '服务器重定向到了不受信任的地址。'
 ui:
   storage:
     rom_root_in_ram: '游戏文件夹位于内存盘上：重启后下载的游戏将丢失。'

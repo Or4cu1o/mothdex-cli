@@ -94,7 +94,16 @@ func ConfigError(err error) error {
 	}
 	var ce *config.Error
 	if errors.As(err, &ce) {
-		return &Error{Code: ce.Code(), Message: ce.Reason, Cause: err, Args: map[string]any{"key": ce.Key, "value": ce.Value, "source": firstNonEmpty(string(ce.Source), "config set"), "detail": ce.Reason}}
+		e := &Error{Code: ce.Code(), Message: ce.Reason, Cause: err, Args: map[string]any{"key": ce.Key, "value": ce.Value, "source": firstNonEmpty(string(ce.Source), "config set"), "detail": ce.Reason}}
+		if ce.Kind == config.KindUnreadable && ce.Key == "" {
+			e.Message = "The configuration file could not be read, parsed or written."
+			e.Args["message_key"] = "errors.invalid_config.file_message"
+			e.Args["hint_key"] = "errors.invalid_config.file_hint"
+		}
+		if ce.Kind == config.KindUnknownKey {
+			e.Args["message_key"] = "errors.usage.unknown_setting"
+		}
+		return e
 	}
 	return wrap(err)
 }

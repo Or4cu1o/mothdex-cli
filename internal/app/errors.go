@@ -120,7 +120,28 @@ func wrap(err error) error {
 	}
 	var me *mothdex.Error
 	if errors.As(err, &me) {
-		return &Error{Code: codeOfKind(me.Kind), Kind: me.Kind, Message: me.Kind.String(), Retryable: retryable(me.Kind), Cause: logSafeAPIError(me)}
+		e := &Error{Code: codeOfKind(me.Kind), Kind: me.Kind, Message: me.Kind.String(), Retryable: retryable(me.Kind), Cause: logSafeAPIError(me), Args: map[string]any{}}
+		switch me.Kind {
+		case mothdex.KindUpstream, mothdex.KindAPI:
+			if me.HTTPStatus > 0 {
+				e.Args["status"] = me.HTTPStatus
+			} else {
+				e.Args["message_key"] = "errors.upstream.generic_message"
+			}
+		case mothdex.KindUntrustedRedirect:
+			if me.Host != "" {
+				e.Args["host"] = me.Host
+			} else {
+				e.Args["message_key"] = "errors.untrusted_redirect.generic_message"
+			}
+		case mothdex.KindInvalidRequest:
+			e.Message = "The server rejected the request."
+			e.Args["message_key"] = "errors.invalid_request.generic_message"
+		}
+		if len(e.Args) == 0 {
+			e.Args = nil
+		}
+		return e
 	}
 	var pe *proxy.Error
 	if errors.As(err, &pe) {

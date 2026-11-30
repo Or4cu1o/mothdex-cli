@@ -10,12 +10,16 @@ errors:
     message: 'Не удалось завершить обновление.'
     hint: 'Переустановите официальной командой: {install_command}'
   usage:
+    unknown_setting: 'Неизвестный параметр: {key}.'
     message: 'Неверное использование: {detail}'
     hint: 'Выполните "mothdex {command} --help".'
   invalid_config:
+    file_message: 'Не удалось прочитать, разобрать или записать файл конфигурации.'
+    file_hint: 'Проверьте права доступа и синтаксис YAML файла конфигурации и повторите попытку.'
     message: 'Неверная настройка {key}={value} (источник: {source}).'
     hint: 'Выполните "mothdex config reset {key}".'
   invalid_request:
+    generic_message: 'Сервер отклонил запрос.'
     message: 'Некорректный запрос: {detail}.'
     hint: 'Проверьте slug, фильтры и переданные значения.'
   confirmation_required:
@@ -42,6 +46,7 @@ errors:
     message: 'Сервер просит снизить частоту запросов.'
     hint: 'Подождите {retry_after} и повторите.'
   upstream:
+    generic_message: 'Сервер не смог выполнить запрос.'
     message: 'На сервере возникла проблема (HTTP {status}).'
     hint: 'Повторите через несколько минут.'
   api_incompatible:
@@ -51,6 +56,7 @@ errors:
     message: 'Загрузка с {host} отклонена.'
     hint: 'Доверенным считается только {allowed}.'
   untrusted_redirect:
+    generic_message: 'Сервер перенаправил запрос на недоверенный адрес.'
     message: 'Сервер перенаправил на {host}, которому нет доверия.'
     hint: 'Туда ничего не отправлено. Повторите позже; если ошибка повторяется, сообщите о ней.'
   size_mismatch:
