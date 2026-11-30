@@ -11,6 +11,7 @@ import (
 )
 
 var temporaryName = regexp.MustCompile(`^\.mothdex-(write-probe|json)-[0-9]+$`)
+var noticeTemporaryName = regexp.MustCompile(`^\.mothdex-licenses\.(new|old)\.[0-9]+$`)
 var stagingName = regexp.MustCompile(`^\.mothdex-update-[0-9]+$`)
 var stagingMember = regexp.MustCompile(`^(?:mothdex(?:-gui)?(?:\.exe)?|SDL2\.dll|mothdex(?:-gui)?_[0-9A-Za-z.+_-]+\.(?:tar\.gz|zip))$`)
 var oldSuffix = regexp.MustCompile(`^(?:\.old(?:-[a-zA-Z0-9]+)?|\.failed)$`)
@@ -45,6 +46,7 @@ func cleanupOld(exeDir string, log *slog.Logger, now time.Time) {
 	if err != nil {
 		return
 	}
+	noticesReady := recoverNotices(exeDir, entries, log)
 	for _, entry := range entries {
 		path := filepath.Join(exeDir, entry.Name())
 		st, err := os.Lstat(path)
@@ -61,6 +63,12 @@ func cleanupOld(exeDir string, log *slog.Logger, now time.Time) {
 		if remove {
 			if err = os.Remove(path); err != nil && log != nil {
 				log.Debug("update cleanup retained file", "file", entry.Name())
+			}
+			continue
+		}
+		if noticesReady && noticeTemporaryName.MatchString(entry.Name()) && st.IsDir() && now.Sub(st.ModTime()) > time.Hour {
+			if err = removeNoticeDirectory(path); err != nil && log != nil {
+				log.Debug("update cleanup retained licence folder", "folder", entry.Name())
 			}
 			continue
 		}
@@ -109,4 +117,49 @@ func cleanupStage(path string, log *slog.Logger) {
 		}
 		_ = os.Remove(path)
 	}
+}
+
+// Preserve crash leftovers until the installed notices are valid. If the first
+// rename completed but the second did not, put the newest valid backup back.
+func recoverNotices(dir string, entries []os.DirEntry, log *slog.Logger) bool {
+	dest := filepath.Join(dir, "mothdex-licenses")
+	if _, err := noticeDirectory(dest); err == nil {
+		return true
+	} else if !os.IsNotExist(err) {
+		return false
+	}
+	var newest string
+	var modified time.Time
+	for _, entry := range entries {
+		if !noticeTemporaryName.MatchString(entry.Name()) || !strings.HasPrefix(entry.Name(), ".mothdex-licenses.old.") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		st, err := os.Lstat(path)
+		if err != nil {
+			continue
+		}
+		if _, err = noticeDirectory(path); err != nil {
+			continue
+		}
+		if newest == "" || st.ModTime().After(modified) {
+			newest, modified = path, st.ModTime()
+		}
+	}
+	if newest == "" {
+		return false
+	}
+	if _, err := noticeDirectory(newest); err != nil {
+		return false
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		return false
+	}
+	if err := os.Rename(newest, dest); err != nil {
+		if log != nil {
+			log.Debug("update licence recovery retained backup", "cause", err)
+		}
+		return false
+	}
+	return true
 }

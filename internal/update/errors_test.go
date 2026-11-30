@@ -22,6 +22,7 @@ func TestUpdaterErrorsUseLocalizedUpdateMessagesAndHints(t *testing.T) {
 		{app.CodeUntrustedRedirect, "redirect", "untrusted_redirect", "update.unchanged_hint"},
 		{app.CodeNetwork, "timeout", "network", "update.network_hint"},
 		{"integrity", "signature", "signature", "update.tamper_hint"},
+		{app.CodeUpdateFailed, "gui_missing", "update_failed", "update.gui_missing_hint"},
 		{app.CodeUpdateFailed, "check_failed", "update_failed", "update.unchanged_hint"},
 		{app.CodeUpdateUnavailable, "no_state", "update_unavailable", "errors.update_unavailable.hint"},
 		{app.CodeUsage, "channel", "usage", "errors.usage.hint"},

@@ -67,3 +67,17 @@ func TestManagedFATExceptionKeepsOwnershipGate(t *testing.T) {
 		t.Fatalf("FAT install refused: %v", err)
 	}
 }
+
+func TestManagedFATRejectsForeignOwner(t *testing.T) {
+	oldFS, oldUID := permissionless, effectiveUID
+	permissionless = func(string) bool { return true }
+	effectiveUID = func() int { return os.Geteuid() + 1 }
+	t.Cleanup(func() { permissionless, effectiveUID = oldFS, oldUID })
+	u, s := fixture(t)
+	//nolint:gosec // FAT fixture reports all permission bits.
+	if err := os.Chmod(s.Dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	_, err := u.Managed()
+	errorCode(t, err, app.CodeUpdateUnavailable, "not_owner")
+}
