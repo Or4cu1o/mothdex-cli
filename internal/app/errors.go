@@ -123,7 +123,7 @@ func wrap(err error) error {
 		e := &Error{Code: codeOfKind(me.Kind), Kind: me.Kind, Message: me.Kind.String(), Retryable: retryable(me.Kind), Cause: logSafeAPIError(me), Args: map[string]any{}}
 		switch me.Kind {
 		case mothdex.KindUpstream, mothdex.KindAPI:
-			if me.HTTPStatus > 0 {
+			if me.HTTPStatus >= 400 {
 				e.Args["status"] = me.HTTPStatus
 			} else {
 				e.Args["message_key"] = "errors.upstream.generic_message"

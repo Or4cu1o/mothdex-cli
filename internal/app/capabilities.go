@@ -95,10 +95,30 @@ func ConfigError(err error) error {
 	var ce *config.Error
 	if errors.As(err, &ce) {
 		e := &Error{Code: ce.Code(), Message: ce.Reason, Cause: err, Args: map[string]any{"key": ce.Key, "value": ce.Value, "source": firstNonEmpty(string(ce.Source), "config set"), "detail": ce.Reason}}
-		if ce.Kind == config.KindUnreadable && ce.Key == "" {
+		if ce.Kind == config.KindUnreadable {
 			e.Message = "The configuration file could not be read, parsed or written."
 			e.Args["message_key"] = "errors.invalid_config.file_message"
 			e.Args["hint_key"] = "errors.invalid_config.file_hint"
+			delete(e.Args, "detail")
+			switch ce.FileOperation {
+			case config.FileRead:
+				e.Message = "The configuration file could not be read."
+				e.Args["message_key"] = "errors.invalid_config.file_read_message"
+				e.Args["hint_key"] = "errors.invalid_config.file_read_hint"
+			case config.FileParse:
+				e.Message = "The configuration file contains invalid YAML."
+				e.Args["message_key"] = "errors.invalid_config.file_parse_message"
+				e.Args["hint_key"] = "errors.invalid_config.file_parse_hint"
+			case config.FileWrite:
+				e.Message = "The configuration file could not be written."
+				e.Args["message_key"] = "errors.invalid_config.file_write_message"
+				e.Args["hint_key"] = "errors.invalid_config.file_write_hint"
+			}
+		}
+		if ce.Kind == config.KindNewerSchema {
+			e.Message = "The configuration file requires a newer version of Mothdex."
+			e.Args["message_key"] = "errors.invalid_config.newer_schema_message"
+			e.Args["hint_key"] = "errors.invalid_config.newer_schema_hint"
 		}
 		if ce.Kind == config.KindUnknownKey {
 			e.Args["message_key"] = "errors.usage.unknown_setting"

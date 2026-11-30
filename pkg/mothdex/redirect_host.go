@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+var dnsLabelPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
 var redirectHostPattern = regexp.MustCompile(`^[a-z0-9.:-]{1,253}$`)
 
 func resolvedRedirectHostname(base *url.URL, location string) string {
@@ -32,11 +34,27 @@ func normalizedRedirectHost(host string) string {
 
 func relatedAPIHost(target, base string) bool {
 	target, base = strings.TrimRight(strings.ToLower(target), "."), strings.TrimRight(strings.ToLower(base), ".")
-	a, b := net.ParseIP(target), net.ParseIP(base)
+	a, b := hostIP(target), hostIP(base)
 	if a != nil || b != nil {
 		return a != nil && b != nil && a.Equal(b)
 	}
-	return target != "" && base != "" && (target == base || strings.HasSuffix(target, "."+base) || strings.HasSuffix(base, "."+target))
+	if target == "" || base == "" {
+		return false
+	}
+	if target == base || strings.HasSuffix(target, "."+base) || strings.HasSuffix(base, "."+target) {
+		return true
+	}
+	labels := strings.Split(base, ".")
+	if len(labels) < 3 {
+		return false
+	}
+	for _, label := range labels[1:] {
+		if label == "" {
+			return false
+		}
+	}
+	parent := strings.Join(labels[1:], ".")
+	return target == parent || strings.HasSuffix(target, "."+parent)
 }
 
 // Public redirect metadata must reveal neither the configured API host nor a
@@ -46,7 +64,7 @@ func (c *Client) protectRedirect(e *Error) *Error {
 		e.Host = ""
 		return e
 	}
-	if relatedAPIHost(e.Host, c.base.Hostname()) {
+	if (hostIP(c.base.Hostname()) != nil && !dnsTargetWithLetter(e.Host)) || relatedAPIHost(e.Host, c.base.Hostname()) {
 		e.Host = ""
 		e.Message = "untrusted redirect"
 	} else {
@@ -56,4 +74,27 @@ func (c *Client) protectRedirect(e *Error) *Error {
 		}
 	}
 	return e
+}
+
+func dnsTargetWithLetter(host string) bool {
+	host = normalizedRedirectHost(host)
+	labels := strings.Split(host, ".")
+	numeric := true
+	for _, label := range labels {
+		if !dnsLabelPattern.MatchString(label) {
+			return false
+		}
+		decimal := strings.Trim(label, "0123456789") == ""
+		hexadecimal := strings.HasPrefix(label, "0x") && len(label) > 2 && strings.Trim(label[2:], "0123456789abcdef") == ""
+		numeric = numeric && (decimal || hexadecimal)
+	}
+	if numeric {
+		return false
+	}
+	return strings.ContainsAny(labels[len(labels)-1], "abcdefghijklmnopqrstuvwxyz")
+}
+
+func hostIP(host string) net.IP {
+	address, _, _ := strings.Cut(host, "%")
+	return net.ParseIP(address)
 }

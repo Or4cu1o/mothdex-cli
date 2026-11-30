@@ -17,14 +17,16 @@ import (
 
 func TestAPIErrorMessagesThroughCLI(t *testing.T) {
 	for _, tc := range []struct {
-		name                     string
-		status                   int
-		location, english, human string
+		name                           string
+		status                         int
+		location, english, human, body string
 	}{
-		{"upstream", 503, "", "The server had a problem (HTTP 503).", "O servidor teve um problema (HTTP 503)."},
-		{"external redirect", 302, "https://outside.example/path?token=private", "The server redirected to outside.example, which is not trusted.", "O servidor redirecionou para outside.example, que não é confiável."},
-		{"private redirect", 302, "/again", "The server redirected to an untrusted address.", "O servidor redirecionou para um endereço não confiável."},
-		{"invalid request", 400, "", "The server rejected the request.", "O servidor recusou a requisição."},
+		{"upstream", 503, "", "The server had a problem (HTTP 503).", "O servidor teve um problema (HTTP 503).", ""},
+		{"external redirect", 302, "https://outside.example/path?token=private", "The server redirected to outside.example, which is not trusted.", "O servidor redirecionou para outside.example, que não é confiável.", ""},
+		{"private redirect", 302, "/again", "The server redirected to an untrusted address.", "O servidor redirecionou para um endereço não confiável.", ""},
+		{"invalid request", 400, "", "The server rejected the request.", "O servidor recusou a requisição.", ""},
+		{"application database error", 200, "", "The server could not complete the request.", "O servidor não conseguiu concluir a requisição.", `{"info":{"error":"DB_ERROR"}}`},
+		{"application unknown error", 200, "", "The server could not complete the request.", "O servidor não conseguiu concluir a requisição.", `{"info":{"error":"HTTP_ERROR"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -32,6 +34,7 @@ func TestAPIErrorMessagesThroughCLI(t *testing.T) {
 					w.Header().Set("Location", tc.location)
 				}
 				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer server.Close()
 			client, err := mothdex.New(mothdex.WithBaseURL(server.URL), mothdex.WithMaxRetries(0))

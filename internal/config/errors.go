@@ -16,14 +16,25 @@ const (
 	KindNewerSchema                       // file version is higher than SchemaVersion
 )
 
+// FileOperation records the failed file operation without a path.
+type FileOperation string
+
+// File operations are populated only for KindUnreadable.
+const (
+	FileRead  FileOperation = "read"
+	FileParse FileOperation = "parse"
+	FileWrite FileOperation = "write"
+)
+
 // Error is a configuration error carrying the key, the offending value and its source.
 type Error struct {
-	Kind   ErrorKind
-	Key    string
-	Value  string
-	Source Source // "" when the value came from a set command
-	Reason string
-	Err    error
+	Kind          ErrorKind
+	FileOperation FileOperation
+	Key           string
+	Value         string
+	Source        Source // "" when the value came from a set command
+	Reason        string
+	Err           error
 }
 
 // Code returns the stable error code of cli-output.md.

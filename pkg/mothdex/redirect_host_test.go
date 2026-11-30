@@ -52,16 +52,39 @@ func TestRelatedAPIHostsStayPrivate(t *testing.T) {
 	base, _ := url.Parse("https://api.x.corp/v1")
 	c := &Client{base: base}
 	for _, tc := range []struct{ host, want string }{
-		{"api.x.corp", ""}, {"API.X.CORP.", ""}, {"cdn.api.x.corp", ""}, {"x.corp", ""}, {"external.example", "external.example"},
+		{"api.x.corp", ""}, {"API.X.CORP.", ""}, {"cdn.api.x.corp", ""}, {"x.corp", ""}, {"cdn.x.corp", ""}, {"assets.cdn.x.corp", ""}, {"CDN.X.CORP.", ""}, {"external.example", "external.example"},
 	} {
 		e := c.protectRedirect(&Error{Kind: KindUntrustedRedirect, Host: tc.host, Message: "redirect to " + tc.host + " refused"})
 		if e.Host != tc.want || (tc.want == "" && strings.Contains(e.Message, tc.host)) {
 			t.Fatalf("private redirect: %+v", e)
 		}
 	}
+	topLevelBase, _ := url.Parse("https://api.corp/v1")
+	c.base = topLevelBase
+	if e := c.protectRedirect(&Error{Kind: KindUntrustedRedirect, Host: "cdn.corp"}); e.Host != "cdn.corp" {
+		t.Fatal("suppressed unrelated host sharing only one parent label")
+	}
 	ipbase, _ := url.Parse("https://[2001:db8::1]/v1")
 	c.base = ipbase
 	if got := c.protectRedirect(&Error{Kind: KindUntrustedRedirect, Host: "2001:0db8:0:0:0:0:0:1"}); got.Host != "" {
 		t.Fatal("equivalent IP exposed")
+	}
+	zoneBase, _ := url.Parse("https://[fe80::1%25eth0]/v1")
+	c.base = zoneBase
+	if got := c.protectRedirect(&Error{Kind: KindUntrustedRedirect, Host: "fe80::1"}); got.Host != "" {
+		t.Fatal("configured scoped IP exposed without zone")
+	}
+}
+
+func TestNumericTargetsDoNotExposeAnIPBase(t *testing.T) {
+	base, _ := url.Parse("http://127.0.0.1/v1")
+	c := &Client{base: base}
+	for _, tc := range []struct{ host, want string }{
+		{"2130706433", ""}, {"127.1", ""}, {"0x7f.0.0.1", ""}, {"0x7f000001", ""}, {"0x7f.0x0.0x0.0x1", ""}, {"8.8.8.8", ""}, {"[::1]", ""}, {"other.example", "other.example"}, {"localhost", "localhost"},
+	} {
+		e := c.protectRedirect(&Error{Kind: KindUntrustedRedirect, Host: tc.host, Message: "redirect to " + tc.host + " refused"})
+		if e.Host != tc.want {
+			t.Fatalf("%s: Host=%q want=%q", tc.host, e.Host, tc.want)
+		}
 	}
 }

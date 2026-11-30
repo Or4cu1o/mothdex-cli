@@ -77,11 +77,11 @@ func readFlat(path string) (map[string]any, error) {
 		return map[string]any{}, nil
 	}
 	if err != nil {
-		return nil, &Error{Kind: KindUnreadable, Source: SourceFile, Reason: "cannot read " + path, Err: err}
+		return nil, &Error{Kind: KindUnreadable, FileOperation: FileRead, Source: SourceFile, Reason: "cannot read the config file", Err: err}
 	}
 	flat, err := parseYAML(data)
 	if err != nil {
-		return nil, &Error{Kind: KindUnreadable, Source: SourceFile, Reason: "invalid YAML in " + path + "; refusing to overwrite it", Err: err}
+		return nil, &Error{Kind: KindUnreadable, FileOperation: FileParse, Source: SourceFile, Reason: "invalid YAML in the config file; refusing to overwrite it", Err: err}
 	}
 	if raw, ok := flat["version"]; ok {
 		if verr := checkVersion(raw); verr != nil {
@@ -104,7 +104,7 @@ func writeFlat(path string, flat map[string]any) error {
 		return fmt.Errorf("config: encode YAML: %w", err)
 	}
 	if err := atomicWrite(path, data); err != nil {
-		return &Error{Kind: KindUnreadable, Source: SourceFile, Reason: "cannot write " + path, Err: err}
+		return &Error{Kind: KindUnreadable, FileOperation: FileWrite, Source: SourceFile, Reason: "cannot write the config file", Err: err}
 	}
 	return nil
 }

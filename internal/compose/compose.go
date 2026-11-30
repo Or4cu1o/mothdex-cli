@@ -4,6 +4,7 @@ package compose
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -95,6 +96,7 @@ func Open(_ context.Context, o Options) (*Session, error) {
 		return nil, &app.Error{Code: app.CodeInvalidConfig, Message: "cannot find the configuration file", Cause: err}
 	}
 	var warnings []string
+	var repairWarningKey string
 	flags := map[string]string{}
 	if o.Jobs > 0 {
 		flags["download.concurrency"] = strconv.Itoa(o.Jobs)
@@ -109,7 +111,11 @@ func Open(_ context.Context, o Options) (*Session, error) {
 		if !o.Repair {
 			return nil, configFailure(err)
 		}
-		warnings = append(warnings, "the configuration file is invalid; using defaults for this command")
+		repairWarningKey = "errors.invalid_config.repair_warning"
+		var configError *config.Error
+		if errors.As(err, &configError) && configError.Kind == config.KindNewerSchema {
+			repairWarningKey = "errors.invalid_config.newer_schema_warning"
+		}
 		if res, err = config.Load(config.Options{}); err != nil {
 			return nil, configFailure(err)
 		}
@@ -147,6 +153,9 @@ func Open(_ context.Context, o Options) (*Session, error) {
 		lang = cfg.Interface.Language
 	}
 	tr := bundle.New(bundle.Resolve(lang, os.Getenv, i18n.SystemLanguages))
+	if repairWarningKey != "" {
+		warnings = append([]string{tr.T(repairWarningKey, nil)}, warnings...)
+	}
 
 	store, err := cache.Open(filepath.Join(paths.Temp, "cache"), cache.Config{
 		Enabled: cfg.Cache.Enabled, MaxBytes: int64(cfg.Cache.MaxSizeMB) << 20,
