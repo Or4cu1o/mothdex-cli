@@ -926,6 +926,30 @@ check "notice files removed" absent $BATOCERA_BIN/mothdex-licenses/NotoSans-OFL-
 check "a foreign file with a plain name is kept" file_has "$BATOCERA_BIN/mothdex-licenses/notes.txt" mine
 check "so is the directory, with a note" out_has "kept $BATOCERA_BIN/mothdex-licenses"
 
+# an entry the installer did not write: the notices folder is left exactly as it was
+reset licenses-foreign-entry-reinstall
+fs_batocera
+inst --version v1.3.0
+L=$BATOCERA_BIN/mothdex-licenses
+echo old >$L/NotoSans-OFL-1.1.txt
+for foreign in notes.txt .hidden ..dots; do
+  echo mine >"$L/$foreign"
+  inst --version v1.3.0
+  check "reinstall completes ($foreign)" rc_is 0
+  check "no known notice removed or replaced ($foreign)" file_has $L/NotoSans-OFL-1.1.txt old
+  check "the other notices stay ($foreign)" test -f $L/SDL_GameControllerDB-zlib.txt
+  check "the foreign file stays ($foreign)" file_has "$L/$foreign" mine
+  check "says so ($foreign)" out_has "licence notices not updated"
+  check "no staging folder left ($foreign)" absent_all $BATOCERA_BIN/.mothdex-licenses.new.*
+  rm -f "$L/$foreign"
+done
+mkdir $L/Handjet-OFL-1.1.txt.d
+inst --version v1.3.0
+check "a folder inside: nothing replaced" file_has $L/NotoSans-OFL-1.1.txt old
+rmdir $L/Handjet-OFL-1.1.txt.d
+inst --version v1.3.0
+check "a clean folder is replaced" file_lacks $L/NotoSans-OFL-1.1.txt old
+
 # upgrade and --no-gui (5.5), uninstall (5.6)
 reset upgrade-v1-launcher
 fs_batocera

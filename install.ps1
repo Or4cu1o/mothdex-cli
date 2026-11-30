@@ -404,12 +404,24 @@ function Remove-Licenses([string]$Dir, [bool]$Quiet) {
   try { [IO.Directory]::Delete($Dir, $false) } catch { if (-not $Quiet) { Write-Warning "kept ${Dir}: it holds files this installer did not write" } }
 }
 
-# Temp folder plus rename; read-only files; never through a link (T-70 IC-5).
+# True when every entry of the licences folder is a regular file named like a notice this installer ships.
+function Test-LicensesReplaceable([string]$Dir) {
+  foreach ($item in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if ($item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or ($NoticeNames -cnotcontains $item.Name)) { return $false }
+  }
+  return $true
+}
+
+# Temp folder plus rename; read-only files; never through a link (T-70 IC-5). An existing folder is checked as a whole
+# before anything in it is removed (update.md section 4).
 function Install-Licenses([string]$GuiStage, [string[]]$Names, [string]$BinDirPath) {
   if ($Names.Count -eq 0) { Write-Warning 'the GUI archive carries no THIRD_PARTY notices'; return }
   $dest = Join-Path $BinDirPath $LicensesName
   if ((Test-ReparsePoint $dest) -or ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $dest -PathType Container))) {
     Write-Warning "refusing ${dest}: it is a link or not a folder; licence notices not installed"; return
+  }
+  if ((Test-Path -LiteralPath $dest) -and -not (Test-LicensesReplaceable $dest)) {
+    Write-Warning "kept ${dest}: it holds files this installer did not write; licence notices not updated"; return
   }
   $tmp = Join-Path $BinDirPath ".$LicensesName.new.$PID"
   New-Item -ItemType Directory -Path $tmp | Out-Null

@@ -643,13 +643,26 @@ remove_licenses() {
   rmdir "$d" 2>/dev/null || { [ "${2:-}" = quiet ] || warn "kept $d: it holds files this installer did not write"; }
 }
 
-# IC-5: temp directory, then rename; files 0644, directory 0755; never through a link.
+# True when every entry of the licences directory is a regular file named like a notice this installer ships.
+licenses_replaceable() {
+  for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
+    if [ ! -f "$f" ] || [ -L "$f" ] || ! notice_known "${f##*/}"; then return 1; fi
+  done
+}
+
+# IC-5: temp directory, then rename; files 0644, directory 0755; never through a link. An existing directory is checked as a
+# whole before anything in it is removed (update.md section 4).
 install_licenses() {
   [ "$GUI_INSTALLED" -eq 1 ] || return 0
   [ -n "$GUI_NOTICES" ] || { warn "the GUI archive carries no THIRD_PARTY notices"; return 0; }
   dest="$BIN_DIR/$LICENSES_NAME"
   if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -d "$dest" ]; }; then
     warn "refusing $dest: it is a link or not a directory; licence notices not installed"
+    return 0
+  fi
+  if [ -d "$dest" ] && ! licenses_replaceable "$dest"; then
+    warn "kept $dest: it holds files this installer did not write; licence notices not updated"
     return 0
   fi
   tmpd="$BIN_DIR/.$LICENSES_NAME.new.$$"
