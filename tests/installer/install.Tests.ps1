@@ -901,6 +901,7 @@ exit `$LASTEXITCODE
   Check 'uninstall without state removes our link' (-not (Test-Path $link8))
   Check 'and never a PATH entry' ((Get-RawPath) -ceq $beforeUninstall)
 
+  $env:Path = $savedSessionPath
   $a9 = Join-Path $root 'alias9'
   Invoke-Install @{ Version = 'v1.5.0'; BinDir = $a9 }
   Remove-Item (Join-Path $a9 '.mothdex-install.json'), (Join-Path $a9 'mdex.exe')
@@ -909,6 +910,7 @@ exit `$LASTEXITCODE
   Check 'uninstall without state keeps a foreign mdex' ((Get-Content (Join-Path $a9 'mdex.exe')) -eq 'mine')
 
   # a state that cannot be written leaves no shortcut of this run; an adopted one stays
+  $env:Path = $savedSessionPath
   $b1 = Join-Path $root 'write1'
   New-Item -ItemType Directory -Path (Join-Path $b1 '.mothdex-install.json') -Force | Out-Null
   Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b1; NoModifyPath = $true }
@@ -918,11 +920,12 @@ exit `$LASTEXITCODE
   Invoke-Install @{ Version = 'v1.5.1'; BinDir = $b1; NoModifyPath = $true }
   Check 'state write failure: an adopted shortcut stays' ((& (Join-Path $b1 'mdex.exe')) -eq 'mothdex 1.5.1')
 
+  $env:Path = $savedSessionPath
   $b2 = Join-Path $root 'write2'
   Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b2; NoModifyPath = $true }
   $hold = [IO.File]::Open((Join-Path $b2 '.mothdex-install.json'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
   try { Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b2; Alias = 'other'; NoModifyPath = $true } } finally { $hold.Dispose() }
-  Check "a rename that cannot be recorded keeps the old shortcut only (files: $((Get-ChildItem $b2 -Force | ForEach-Object Name) -join ' '); alias: $((Get-State $b2).alias); output: $($script:output))" ((Test-Path (Join-Path $b2 'mdex.exe')) -and (-not (Test-Path (Join-Path $b2 'other.exe'))))
+  Check 'a rename that cannot be recorded keeps the old shortcut only' ((Test-Path (Join-Path $b2 'mdex.exe')) -and (-not (Test-Path (Join-Path $b2 'other.exe'))))
   Check 'and the old state still matches' ((Get-State $b2).alias -ceq 'mdex')
 
   # the lock file of mothdex upgrade goes with uninstall, when it is a regular file
