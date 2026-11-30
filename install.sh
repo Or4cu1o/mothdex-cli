@@ -46,6 +46,7 @@ PROBE_SECONDS=20
 REFRESH_URL="http://127.0.0.1:1234/reloadgames"
 STATE_NAME=".mothdex-install.json"
 STATE_MAX=16384
+LOCK_NAME=".mothdex-update.lock" # left by mothdex upgrade (update.md section 3)
 RC_MARK="# mothdex"
 ALIAS_DEFAULT=mdex
 ALIAS_FALLBACK=mthd
@@ -853,12 +854,12 @@ state_valid() {
 }
 
 # Atomic (temporary file in the same folder, then rename), 0644, never through a link. Every string is JSON-escaped
-# (path_value already is: ST_VALUE holds its JSON text).
+# (path_value already is: ST_VALUE holds its JSON text). Returns 1, after a warning, when nothing was written.
 write_state() {
   f="$BIN_DIR/$STATE_NAME"
   if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then
     warn "$f is not a regular file: left alone; mothdex upgrade will not be available for this install"
-    return 0
+    return 1
   fi
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   gui=false
@@ -869,7 +870,7 @@ write_state() {
   if [ -n "$ALIAS" ]; then alias_kind=symlink; fi
   tmps=$(mktemp "$BIN_DIR/$STATE_NAME.new.XXXXXX" 2>/dev/null) || {
     warn "cannot write $f: mothdex upgrade will not be available for this install"
-    return 0
+    return 1
   }
   NEWSTATE=$tmps
   if printf '{
@@ -901,6 +902,7 @@ write_state() {
     rm -f "$tmps"
     NEWSTATE=""
     warn "cannot write $f: mothdex upgrade will not be available for this install"
+    return 1
   fi
 }
 
@@ -908,9 +910,21 @@ write_state() {
 
 ALIAS=""      # the shortcut of this install, "" for none
 ALIAS_BUSY="" # what holds the last name that was refused
+ALIAS_NEW=""  # the shortcut this run created
 
 # Our link is the relative symbolic link to mothdex, so an upgrade needs nothing.
 alias_is_ours() { [ -L "$BIN_DIR/$1" ] && [ "$(readlink "$BIN_DIR/$1")" = mothdex ]; }
+
+# The names looked at when no valid state records a shortcut: the chosen one, else the defaults (install-state.md section 3).
+alias_candidates() { printf '%s\n' "${ALIAS_OPT:-$ALIAS_DEFAULT $ALIAS_FALLBACK}"; }
+
+# Without a valid state, a link of ours is adopted rather than taken for someone else's: the first candidate that is one.
+adopt_alias() {
+  for name in $(alias_candidates); do
+    alias_is_ours "$name" || continue
+    if [ -z "$ALIAS" ]; then ALIAS=$name; else warn "keeping $BIN_DIR/$name: it also points to mothdex"; fi
+  done
+}
 
 # A name is free when nothing in bin_dir holds it and the shell resolves it to nothing; the link the state records as
 # ours does not count.
@@ -930,6 +944,10 @@ alias_free() {
 choose_alias() {
   ALIAS=""
   [ "$NO_ALIAS" -eq 0 ] || return 0
+  if [ "$ST_PRESENT" -eq 0 ]; then
+    adopt_alias
+    [ -z "$ALIAS" ] || return 0
+  fi
   if [ -n "$ALIAS_OPT" ]; then names=$ALIAS_OPT; else names="$ST_ALIAS $ALIAS_DEFAULT $ALIAS_FALLBACK"; fi
   tried=" "
   for name in $names; do
@@ -962,12 +980,28 @@ update_alias() {
   choose_alias
   if [ -n "$ALIAS" ] && ! alias_is_ours "$ALIAS"; then
     # ln -s never replaces an existing name
-    if ! ln -s mothdex "$BIN_DIR/$ALIAS" 2>/dev/null; then
+    if ln -s mothdex "$BIN_DIR/$ALIAS" 2>/dev/null; then
+      ALIAS_NEW=$ALIAS
+    else
       warn "cannot create the shortcut $BIN_DIR/$ALIAS (the file system may not support links)"
       keep_alias
     fi
   fi
+}
+
+# After the new state is written: the shortcut it replaces goes.
+retire_old_alias() {
   if [ -n "$ST_ALIAS" ] && [ "$ST_ALIAS" != "$ALIAS" ]; then remove_alias "$ST_ALIAS"; fi
+}
+
+# The state could not be written: no shortcut that nothing records is left behind. An earlier one stays.
+drop_new_alias() {
+  [ -n "$ALIAS_NEW" ] || return 0
+  if alias_is_ours "$ALIAS_NEW"; then
+    remove_alias "$ALIAS_NEW"
+    warn "the shortcut $ALIAS_NEW was removed because it could not be recorded"
+  fi
+  keep_alias
 }
 
 # bash, zsh, fish, sh (anything POSIX, which reads ~/.profile) or other.
@@ -1178,8 +1212,29 @@ final_message() {
   fi
 }
 
+# Without a valid state only a shortcut that is provably ours is removed, never a PATH line.
+remove_unrecorded_aliases() {
+  for name in $(alias_candidates); do
+    alias_is_ours "$name" || continue
+    if [ "$DRY_RUN" -eq 1 ]; then say "Would remove $BIN_DIR/$name"; else remove_alias "$name"; fi
+  done
+}
+
+# The lock file of mothdex upgrade: ours when it is a regular file, not a link.
+remove_update_lock() {
+  lock="$BIN_DIR/$LOCK_NAME"
+  if [ -f "$lock" ] && [ ! -L "$lock" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then say "Would remove $lock"
+    elif rm -f "$lock"; then say "Removed $lock"; fi
+  elif [ -e "$lock" ] || [ -L "$lock" ]; then
+    warn "keeping $lock: it is not a regular file"
+  fi
+}
+
 do_uninstall() {
   read_state
+  # checked before mothdex is removed (install-state.md section 4)
+  if [ "$ST_PRESENT" -eq 0 ]; then remove_unrecorded_aliases; fi
   for name in mothdex mothdex-gui; do
     bin="$BIN_DIR/$name"
     if [ -f "$bin" ] || [ -L "$bin" ]; then
@@ -1198,6 +1253,7 @@ do_uninstall() {
       if [ ! -e "$lic" ] && [ ! -L "$lic" ]; then say "Removed $lic"; fi
     fi
   fi
+  remove_update_lock
   launcher="$LAUNCHER_DIR/$LAUNCHER_NAME"
   if [ -n "$LAUNCHER_DIR" ] && { [ -e "$launcher" ] || [ -L "$launcher" ]; }; then
     if has_marker "$launcher"; then
@@ -1216,7 +1272,7 @@ do_uninstall() {
     if [ "$DRY_RUN" -eq 1 ]; then say "Would remove $state"
     elif [ "$MODIFY_PATH" -eq 1 ]; then rm -f "$state"; say "Removed $state"; fi
   else
-    say "note: no install state in $BIN_DIR: a shortcut or PATH entry for it was not created by this installer, or must be removed by hand."
+    say "note: no install state in $BIN_DIR: PATH entries and startup file lines are not removed without it; remove any for this folder by hand."
   fi
   say "Your configuration, data, history, cache and ROMs were not touched."
 }
@@ -1283,7 +1339,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   esac
   read_state
   choose_alias
-  if [ -n "$ALIAS" ]; then say "Would create the shortcut $BIN_DIR/$ALIAS"; fi
+  if [ -n "$ALIAS" ]; then
+    if alias_is_ours "$ALIAS"; then say "Would keep the shortcut $BIN_DIR/$ALIAS"; else say "Would create the shortcut $BIN_DIR/$ALIAS"; fi
+  fi
   exit 0
 fi
 
@@ -1309,7 +1367,7 @@ else
   read_state
   update_alias
   update_path
-  write_state
+  if write_state; then retire_old_alias; else drop_new_alias; fi
   final_message
 fi
 exit "$FAILED"

@@ -1403,13 +1403,98 @@ check "fallback" link_to_mothdex $GB/mthd
 inst --uninstall
 check "uninstall keeps the user file" text_is "$(cat $GB/mdex)" mine
 
-reset alias-foreign-link-to-mothdex
+reset alias-unrecorded-with-state
+inst --version v1.2.3 --no-alias
+ln -s mothdex $GB/mdex
+inst --version v1.2.3
+check "with a valid state a link it does not record is not claimed" file_has $ST '"alias": "mthd"'
+inst --uninstall
+check "and it survives uninstall" test -L $GB/mdex
+
+reset alias-adopted-without-state
 mkdir -p $GB
 ln -s mothdex $GB/mdex
 inst --version v1.2.3
-check "a link the state does not record is not claimed" file_has $ST '"alias": "mthd"'
+check "exit 0" rc_is 0
+check "our mdex is adopted" file_has $ST '"alias": "mdex"'
+check "no second shortcut" absent $GB/mthd
+rm $ST
+ln -s mothdex $GB/mthd
+inst --version v1.2.3 --dry-run
+check "dry run says it stays" out_has "Would keep the shortcut $GB/mdex"
+inst --version v1.2.3
+check "the first candidate wins" file_has $ST '"alias": "mdex"'
+check "the other one stays, with a warning" out_has "keeping $GB/mthd"
+check "and is still there" link_to_mothdex $GB/mthd
+
+reset alias-adopted-chosen
+mkdir -p $GB
+ln -s mothdex $GB/mx
+inst --version v1.2.3 --alias mx
+check "the chosen name is adopted" file_has $ST '"alias": "mx"'
+check "no default" absent $GB/mdex
+
+reset uninstall-without-state-alias
+SHELL=/bin/bash inst --version v1.2.3
+rm $ST
+inst --uninstall --dry-run
+check "dry run names our link" out_has "Would remove $GB/mdex"
+check "and keeps it" link_to_mothdex $GB/mdex
 inst --uninstall
-check "and it survives uninstall" test -L $GB/mdex
+check "our link is removed" absent $GB/mdex
+check "the PATH line stays" count_is /home/u/.bashrc "$LINE" 1
+
+reset uninstall-without-state-foreign
+mkdir -p $GB
+echo mine >$GB/mdex
+ln -s "$GB/mothdex" $GB/mthd
+ln -s mothdex $GB/mine
+inst --uninstall
+check "a foreign file stays" text_is "$(cat $GB/mdex)" mine
+check "a link with another text stays" test -L $GB/mthd
+check "a name that is no candidate stays" test -L $GB/mine
+inst --uninstall --alias mine
+check "the chosen candidate goes" absent $GB/mine
+
+reset state-write-fails
+mkdir -p $ST
+inst --version v1.2.3
+check "exit 0" rc_is 0
+check "warned" out_has "mothdex upgrade will not be available"
+check "no unrecorded shortcut" absent_all $GB/mdex $GB/mthd
+check "says so" out_has "the shortcut mdex was removed because it could not be recorded"
+
+reset state-write-fails-adopted
+mkdir -p $ST
+ln -s mothdex $GB/mdex
+inst --version v1.2.3
+check "an adopted shortcut stays" link_to_mothdex $GB/mdex
+
+reset state-write-fails-rename
+inst --version v1.2.3
+mkdir -p /tmp/mvfail
+printf '#!/bin/sh\ncase $* in */.mothdex-install.json) exit 1 ;; esac\nexec /bin/mv "$@"\n' >/tmp/mvfail/mv
+chmod 0755 /tmp/mvfail/mv
+PATH=/tmp/mvfail:$PATH inst --version v1.2.3 --alias other
+check "exit 0" rc_is 0
+check "the new name is removed" absent $GB/other
+check "the recorded one stays" link_to_mothdex $GB/mdex
+check "and the old state still matches" file_has $ST '"alias": "mdex"'
+rm -rf /tmp/mvfail
+
+reset uninstall-update-lock
+inst --version v1.2.3
+: >$GB/.mothdex-update.lock
+inst --uninstall --dry-run
+check "dry run names the lock" out_has "Would remove $GB/.mothdex-update.lock"
+check "and keeps it" test -f $GB/.mothdex-update.lock
+inst --uninstall
+check "the lock is removed" absent $GB/.mothdex-update.lock
+echo keep >/tmp/victim
+ln -s /tmp/victim $GB/.mothdex-update.lock
+inst --uninstall
+check "a link in its place stays" test -L $GB/.mothdex-update.lock
+check "warned" out_has "not a regular file"
 
 reset alias-both-taken
 fake_cmd mdex
@@ -1491,7 +1576,10 @@ for bad in 's|"alias": "mdex"|"alias": "../../../../tmp/victim"|' 's|"alias": "m
   mkdir -p $GB && : >$GB/mothdex
   inst --uninstall
   check "warned ($bad)" out_has "not a valid install state"
-  check "nothing it names is removed ($bad)" test -L $GB/mdex -a -f /tmp/victim
+  check "nothing it names is removed ($bad)" text_is "$(cat /tmp/victim)" keep
+  # an invalid state counts as absent: our own link goes, as without a state
+  check "our shortcut is removed ($bad)" absent $GB/mdex
+  ln -s mothdex $GB/mdex
 done
 rm -f /tmp/good.json
 
