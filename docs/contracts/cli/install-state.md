@@ -103,11 +103,13 @@ Removing a field or changing its meaning bumps the version.
 - **Reinstall without a valid state** (0.1.x, a lost or invalid file, or an earlier failed write; T-124). The
   installer adopts an existing alias instead of treating its own link as taken. It looks only at the candidate names:
   the `--alias` given to this run, or else the default names in order (`mdex`, then the fallback `mthd`). It adopts
-  the first one that is **provably ours** (§4) and records it; no second link is created. Another provably-ours link
-  stays, with a warning. A name that fails the test is foreign, as before.
-  - **With `--no-alias`** nothing is adopted: the state records `alias: ""`, and only after it is written are the
-    provably-ours links among the default names removed, as `--no-alias` removes a recorded one. A failed write
-    leaves them in place.
+  the first one that is **provably ours** (§4) and records it; no second link is created. A name that fails the test
+  is foreign, as before.
+  - **Leftovers go after the write.** Once the new state is written, every default name (`mdex`, `mthd`) that is
+    provably ours and is not the recorded `alias` is removed, and the installer says so. This covers `--no-alias`
+    (`alias: ""`) and an `--alias` that names another link. A failed write leaves them all in place.
+  - **An unusable `--alias`** (taken, or the link cannot be created) does not leave the install without a shortcut:
+    a provably-ours default is kept and recorded instead, as with a recorded alias.
 - **Installs from 0.1.x** have no file. Running the one-line installer again creates it; until then `mothdex upgrade`
   reports `update_unavailable` (update.md §6).
 - **`internal/update`, after a successful swap and its check (update.md §4).** It sets `version`, `target`, `gui`,
@@ -163,8 +165,8 @@ The file never redirects a write. Upgrade writes only to the running binary's fo
 - **Update lock:** `.mothdex-update.lock` (update.md §3), with or without a state, only when it is a regular file, never
   a link or reparse point. It names nothing, so it is removed by its exact name.
 - **Without a valid state file** (0.1.x installs, a lost or invalid file; T-124), uninstall removes the binaries and
-  only the one kind of thing it can prove: an alias among the candidate names (the `--alias` given to this run, or
-  else `mdex` and `mthd`) that is provably ours, checked before `mothdex` is removed. Such a link would dangle once the
+  only the one kind of thing it can prove: an alias among the candidate names (the `--alias` given to this run, and
+  also `mdex` and `mthd`) that is provably ours, checked before `mothdex` is removed. Such a link would dangle once the
   binary goes, or on Windows keep a copy of it alive. It never removes a PATH entry or rc line without the state, and
   says so.
 
