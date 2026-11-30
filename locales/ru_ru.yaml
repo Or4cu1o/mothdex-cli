@@ -107,7 +107,7 @@ ui:
     clear_ask: 'Удалить сессии, файлы сбоев и архивы в {path}? [y/N]'
     cleared: 'Удалено: сессий {sessions}, файлов сбоев {crashes}, архивов {bundles}.'
     clear_partial: 'Некоторые файлы журналов не удалось удалить. Удалено: сессий {sessions}, файлов сбоев {crashes}, архивов {bundles}.'
-    clear_partial_hint: 'Проверьте права на файлы в {path} и снова выполните mothdex logs clear. --verbose покажет причину.'
+    clear_partial_hint: 'Проверьте права на файлы в {path} (запуск через sudo может оставить файлы, которые вы не можете открыть) и снова выполните mothdex logs clear. --verbose покажет причину.'
     column:
       session: 'Сессия'
       started: 'Начало'
@@ -120,6 +120,7 @@ ui:
 
       Чтобы сообщить об ошибке: запишите ref, выполните mothdex logs bundle, проверьте zip и приложите его
       https://github.com/Or4cu1o/mothdex-cli/issues/new?template=bug.yml
+      После запуска через sudo может остаться журнал, принадлежащий root: mothdex logs clear не сможет его удалить.
   storage:
     rom_root_in_ram: 'Папка игр находится на RAM-диске: загруженные игры будут потеряны после перезагрузки.'
     data_dir_in_ram: 'Папка данных находится на RAM-диске: история, кэш и настройки будут потеряны после перезагрузки.'

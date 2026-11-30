@@ -107,7 +107,7 @@ ui:
     clear_ask: 'Delete the sessions, crash files and bundles in {path}? [y/N]'
     cleared: 'Deleted: {sessions} sessions, {crashes} crash files, {bundles} bundles.'
     clear_partial: 'Some log files could not be deleted. Deleted: {sessions} sessions, {crashes} crash files, {bundles} bundles.'
-    clear_partial_hint: 'Check the permissions of the files in {path}, then run mothdex logs clear again. --verbose shows the cause.'
+    clear_partial_hint: 'Check the permissions of the files in {path} (a run with sudo can leave files you cannot open), then run mothdex logs clear again. --verbose shows the cause.'
     column:
       session: 'Session'
       started: 'Started'
@@ -135,6 +135,7 @@ ui:
 
       Tokens, the API address and your home folder are removed from what is written to the bundle.
       Settings: log.session_level (debug during the beta) and log.sessions_keep (20).
+      A run with sudo can leave a log owned by root, which mothdex logs clear cannot delete.
   storage:
     rom_root_in_ram: 'Games folder is on a RAM disk: downloaded games are lost at reboot.'
     data_dir_in_ram: 'Data folder is on a RAM disk: history, cache and settings are lost at reboot.'

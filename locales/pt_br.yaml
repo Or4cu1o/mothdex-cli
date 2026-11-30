@@ -107,7 +107,7 @@ ui:
     clear_ask: 'Apagar as sessões, os arquivos de crash e os pacotes em {path}? [s/N]'
     cleared: 'Apagados: {sessions} sessões, {crashes} arquivos de crash, {bundles} pacotes.'
     clear_partial: 'Alguns arquivos de log não puderam ser apagados. Apagados: {sessions} sessões, {crashes} arquivos de crash, {bundles} pacotes.'
-    clear_partial_hint: 'Verifique as permissões dos arquivos em {path} e execute mothdex logs clear de novo. --verbose mostra a causa.'
+    clear_partial_hint: 'Verifique as permissões dos arquivos em {path} (uma execução com sudo pode deixar arquivos que você não consegue abrir) e execute mothdex logs clear de novo. --verbose mostra a causa.'
     column:
       session: 'Sessão'
       started: 'Início'
@@ -135,6 +135,7 @@ ui:
 
       Tokens, o endereço da API e a sua pasta de usuário são removidos do que vai no pacote.
       Configurações: log.session_level (debug durante o beta) e log.sessions_keep (20).
+      Uma execução com sudo pode deixar um log do root, que mothdex logs clear não consegue apagar.
   storage:
     rom_root_in_ram: 'A pasta de jogos está em um disco de RAM. Os jogos baixados serão perdidos ao reiniciar.'
     data_dir_in_ram: 'A pasta de dados está em um disco de RAM. O histórico, o cache e as configurações serão perdidos ao reiniciar.'

@@ -107,7 +107,7 @@ ui:
     clear_ask: '¿Borrar las sesiones, los archivos de fallo y los paquetes de {path}? [s/N]'
     cleared: 'Borrados: {sessions} sesiones, {crashes} archivos de fallo, {bundles} paquetes.'
     clear_partial: 'No se pudieron borrar algunos archivos de registro. Borrados: {sessions} sesiones, {crashes} archivos de fallo, {bundles} paquetes.'
-    clear_partial_hint: 'Revisa los permisos de los archivos en {path} y ejecuta mothdex logs clear de nuevo. --verbose muestra la causa.'
+    clear_partial_hint: 'Revisa los permisos de los archivos en {path} (una ejecución con sudo puede dejar archivos que no puedes abrir) y ejecuta mothdex logs clear de nuevo. --verbose muestra la causa.'
     column:
       session: 'Sesión'
       started: 'Inicio'
@@ -120,6 +120,7 @@ ui:
 
       Para informar de un error: anota el ref, ejecuta mothdex logs bundle, revisa el zip y adjúntalo en
       https://github.com/Or4cu1o/mothdex-cli/issues/new?template=bug.yml
+      Una ejecución con sudo puede dejar un registro de root, que mothdex logs clear no puede borrar.
   storage:
     rom_root_in_ram: 'La carpeta de juegos está en un disco RAM: los juegos descargados se pierden al reiniciar.'
     data_dir_in_ram: 'La carpeta de datos está en un disco RAM: el historial, la caché y los ajustes se pierden al reiniciar.'
