@@ -126,8 +126,9 @@ func OpenBackend(lib *Library, font *text.Font, o BackendOptions) (b *Backend, e
 	}
 	b.addMappings(o.Mappings)
 
+	// Only up to here is a failure the screen's: what fails once the window and its renderer exist is not.
 	if err = b.openWindow(o); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrNoDisplay, err)
 	}
 	if b.atlasTex, err = lib.CreateTexture(b.ren, PixelFormatARGB8888, TextureAccessStatic, atlasSide, atlasSide); err != nil {
 		return nil, err

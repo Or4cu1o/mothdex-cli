@@ -100,7 +100,7 @@ func runGUI(o options, logs *mlog.Session, stderr io.Writer) (code int) {
 		Display: display, Title: "mothdex", Icon: icon, Driver: o.driver, Windowed: o.height > 0, Width: o.width, Height: o.height, Mappings: mappings, Log: log,
 	})
 	if err != nil {
-		return fail(exitSDL, err)
+		return fail(sdlExitCode(err), err)
 	}
 	defer be.Close()
 	w, h := be.Size()

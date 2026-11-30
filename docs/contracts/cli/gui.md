@@ -168,10 +168,10 @@ The GUI is a separate binary, `cmd/mothdex-gui`, built `CGO_ENABLED=0` with buil
   | Code | Meaning | `error.code` |
   |---|---|---|
   | 0 | normal exit, also after SIGTERM or SIGINT; `--help` and `--version` | — |
-  | 1 | internal error, including a panic (the log line carries the stack) | `internal` |
+  | 1 | internal error, including a panic (the log line carries the stack), a `--driver` that SDL did not take, and what fails once the window and its renderer exist | `internal` |
   | 2 | configuration error: configuration, flags or profile | the CLI's (`invalid_config`, `usage`…) |
   | 8 | SDL2 missing, incompatible or older than the minimum | `sdl_unavailable` |
-  | 8 | no display, or the window, the renderer or the first resources could not be set up on it | `no_display` |
+  | 8 | no display, or the window or its renderer could not be created | `no_display` |
 
   The two codes of exit 8 are the GUI's own; the CLI never exits 8. A start that exits 8 also prints the message and
   the hint of its code (`errors.<code>`) on stderr, in the interface language, because there is no window to show

@@ -484,6 +484,42 @@ func TestOpenBackendReturnsAnErrorForAVideoDriverThatDoesNotExist(t *testing.T) 
 	}
 }
 
+// A window or a renderer that cannot be made is a screen that cannot be opened (ErrNoDisplay, exit 8). What fails
+// after them is not: a screen would not fix it (T-123).
+func TestOpenBackendSaysNoDisplayOnlyForTheWindowAndTheRenderer(t *testing.T) {
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	font, err := text.Parse(assets.NotoSans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name      string
+		fail      func(a *api) // makes one SDL call of a real library fail
+		noDisplay bool
+	}{
+		{"no window", func(a *api) {
+			a.createWindow = func(string, int32, int32, int32, int32, uint32) uintptr { return 0 }
+		}, true},
+		{"no renderer", func(a *api) { a.createRenderer = func(uintptr, int32, uint32) uintptr { return 0 } }, true},
+		{"no atlas texture", func(a *api) {
+			a.createTexture = func(uintptr, uint32, int32, int32, int32) uintptr { return 0 }
+		}, false},
+		{"no event type", func(a *api) { a.registerEvents = func(int32) uint32 { return userEventNone } }, false},
+	} {
+		lib, err := Open()
+		skipWithoutSDL(t, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.fail(&lib.a)
+		be, err := OpenBackend(lib, font, BackendOptions{Driver: "dummy", Windowed: true, Hidden: true, Software: true, Width: 320, Height: 240})
+		if err == nil || be != nil || errors.Is(err, ErrNoDisplay) != c.noDisplay {
+			t.Errorf("%s: backend %v, error %v: want an error, ErrNoDisplay %v", c.name, be, err, c.noDisplay)
+		}
+	}
+}
+
 // A driver that shows nothing is "no display" only when SDL picked it by itself.
 func TestNoDisplayFallbackOnlyWhenNobodyChoseTheDriver(t *testing.T) {
 	for _, c := range []struct {
