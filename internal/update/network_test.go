@@ -157,3 +157,13 @@ func (b cancelUpdateBody) Read([]byte) (int, error) {
 	return 0, b.ctx.Err()
 }
 func (cancelUpdateBody) Close() error { return nil }
+
+func TestCheckCallerCancellationBeforeHeaders(t *testing.T) {
+	u, _ := fixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	u.startTimer = func(time.Duration, func()) idleTimer { return &fakeIdleTimer{} }
+	u.o.Client = newClient(&http.Client{Transport: updateTransportFunc(func(r *http.Request) (*http.Response, error) { cancel(); return nil, r.Context().Err() })})
+	_, err := u.Check(ctx, true)
+	errorCode(t, err, "canceled", "canceled")
+}

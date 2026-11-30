@@ -383,6 +383,8 @@ func TestUpgradeOptionErrorsKeepActionableHints(t *testing.T) {
 		want string
 	}{
 		{"confirmation", []string{"upgrade", "--json"}, "Add --force"},
+		{"bad version json", []string{"upgrade", "--version", "bogus", "--json"}, `mothdex upgrade --help`},
+		{"bad version pipe", []string{"upgrade", "--version", "0.1.0.0"}, `mothdex upgrade --help`},
 		{"usage", []string{"upgrade", "--channel", "invalid", "--json"}, `mothdex upgrade --help`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

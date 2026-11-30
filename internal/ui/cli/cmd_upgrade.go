@@ -28,6 +28,11 @@ func (r *runtime) upgradeCmd() *cobra.Command {
 	var check bool
 	var version, channel string
 	c := &cobra.Command{Use: "upgrade", Aliases: []string{"update"}, Short: "Update a managed installation", Long: "Verify and update all installed Mothdex components. A specific version permits an explicitly confirmed downgrade.", Example: "mdex upgrade\nmdex upgrade --check\nmdex upgrade --channel beta\nmdex upgrade --version 0.2.0 -f", Args: cobra.NoArgs, RunE: func(_ *cobra.Command, _ []string) error {
+		if version != "" {
+			if err := update.ValidateVersion(version); err != nil {
+				return err
+			}
+		}
 		if check && version != "" {
 			return usageErr("upgrade", "--check and --version cannot be combined")
 		}

@@ -221,9 +221,12 @@ only a warning.
      `^\.mothdex-(write-probe|json)-[0-9]+$` that are older than 1 h, while holding the update lock: the leftovers of
      an `Apply` that crashed. Under the same lock, it removes directories matching
      `^\.mothdex-licenses\.(new|old)\.[0-9]+$` older than 1 h only through the notice-folder validation in §4:
-     unknown entries, links or reparse points preserve the whole folder.
+     unknown entries, links or reparse points preserve the whole folder. Licence leftovers are removed only when
+     `mothdex-licenses` is present and passes the same validation. If it is missing, restore the newest valid
+     numeric `.mothdex-licenses.old.*` backup first; without one, preserve the leftovers.
    - **TM-35:** only regular files, never reparse points or links, and only exact names: never a broader glob. A
-     locked file stays and is retried at the next start. Failures go to the log.
+     locked file stays and is retried at the next start. Licence folders go through the whole-folder validation in
+     §4 before recovery or removal. Failures go to the log.
 
 ## 5. Automatic check, cache and the 24 h rule
 
@@ -272,8 +275,9 @@ only a warning.
 - **`update_failed`** (exit 9): `details.reason` is one of `in_progress`, `gui_missing`, `gui_not_eligible`,
   `swap_failed` or `check_failed`, and `details.restored` is a bool.
 - **Reused codes:** `integrity`, `size_mismatch`, `network`, `untrusted_redirect`, `not_found`, and
-  `confirmation_required` (`--json` or no interactive terminal, without `-f`). Option/channel errors and the
-  managed-install gate are reported before noninteractive confirmation is required; these checks send no requests.
+  `confirmation_required` (`--json` or no interactive terminal, without `-f`). Option errors (including an explicit
+  `--version` or channel) and the managed-install gate are reported before noninteractive confirmation is required;
+  these checks send no requests.
 - **Time limits (Crivo M1).**
   - Network: `ResponseHeaderTimeout` 15 s, and a 30 s idle limit on each body.
   - An interactive `Check` or `upgrade --check` gets 30 s; the background check keeps 3 s.
