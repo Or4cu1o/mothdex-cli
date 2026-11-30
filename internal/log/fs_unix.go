@@ -35,6 +35,17 @@ func openFile(path string, flags int) (*os.File, error) {
 	return f, nil
 }
 
+// openForLock opens an existing file only to try its lock, without following a link. It writes
+// nothing; write access is asked for because some network file systems need it to lock.
+func openForLock(path string) (*os.File, error) {
+	const safe = syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	f, err := os.OpenFile(path, os.O_RDWR|safe, 0) // #nosec G304 -- path is paths.logs plus a validated name
+	if errors.Is(err, fs.ErrPermission) {
+		f, err = os.OpenFile(path, os.O_RDONLY|safe, 0) // #nosec G304 -- as above
+	}
+	return f, err
+}
+
 func checkOwner(dir string, info fs.FileInfo) error {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
@@ -57,6 +68,11 @@ func tryLock(f *os.File) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// lockUnsupported reports a file system that refuses locks, as some network mounts do.
+func lockUnsupported(err error) bool {
+	return errors.Is(err, errors.ErrUnsupported) || errors.Is(err, unix.ENOLCK) || errors.Is(err, unix.ENOTSUP)
 }
 
 func unlock(f *os.File) {

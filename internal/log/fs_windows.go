@@ -29,7 +29,8 @@ func openFile(path string, flags int) (*os.File, error) {
 	var access uint32 = windows.GENERIC_READ
 	switch {
 	case flags&os.O_APPEND != 0:
-		access = windows.FILE_APPEND_DATA | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
+		// LockFileEx needs read or write data access; reading keeps every write an append.
+		access = windows.FILE_APPEND_DATA | windows.FILE_READ_DATA | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
 	case flags&(os.O_WRONLY|os.O_RDWR) != 0:
 		access |= windows.GENERIC_WRITE
 	}
@@ -61,6 +62,21 @@ func openFile(path string, flags int) (*os.File, error) {
 			_ = windows.CloseHandle(h)
 			return nil, err
 		}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
+
+// openForLock opens an existing file only to try its lock, sharing everything so it can be deleted
+// while held, and without following a reparse point.
+func openForLock(path string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(h), path), nil
 }
@@ -142,6 +158,12 @@ func tryLock(f *os.File) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// lockUnsupported reports a volume that refuses locks, as some network shares do.
+func lockUnsupported(err error) bool {
+	return errors.Is(err, errors.ErrUnsupported) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) ||
+		errors.Is(err, windows.ERROR_INVALID_FUNCTION)
 }
 
 func unlock(f *os.File) {

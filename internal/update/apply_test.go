@@ -311,7 +311,7 @@ func TestStagedGUIFailureReasonsAndRestoredState(t *testing.T) {
 			if !errors.As(err, &ae) || ae.Args["restored"] != true {
 				t.Fatalf("intact installation not reported: %v", err)
 			}
-			if tc.mode == "missing" && ae.Args["hint_key"] != "errors.update_failed.hint" {
+			if tc.mode == "missing" && ae.Args["hint_key"] != "update.gui_missing_hint" {
 				t.Fatal("missing GUI lost installer hint")
 			}
 			if tc.mode != "missing" && ae.Args["hint_key"] != "update.unchanged_hint" {

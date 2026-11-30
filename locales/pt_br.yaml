@@ -106,6 +106,8 @@ ui:
     bundle_next: 'Pacote gravado ({size}). Revise e anexe a um relato de erro; veja mothdex help logs.'
     clear_ask: 'Apagar as sessões, os arquivos de crash e os pacotes em {path}? [s/N]'
     cleared: 'Apagados: {sessions} sessões, {crashes} arquivos de crash, {bundles} pacotes.'
+    clear_partial: 'Alguns arquivos de log não puderam ser apagados. Apagados: {sessions} sessões, {crashes} arquivos de crash, {bundles} pacotes.'
+    clear_partial_hint: 'Verifique as permissões dos arquivos em {path} e execute mothdex logs clear de novo. --verbose mostra a causa.'
     column:
       session: 'Sessão'
       started: 'Início'
@@ -1171,5 +1173,6 @@ update:
   restored_hint: 'A versão anterior foi restaurada. Tente novamente mais tarde.'
   network_hint: 'A versão anterior continua instalada. Verifique a conexão e tente novamente.'
   unchanged_hint: 'Nada na instalação foi alterado. A versão anterior continua instalada. Tente atualizar novamente mais tarde.'
+  gui_missing_hint: 'A versão anterior continua instalada. Instale novamente com o comando oficial: {install_command}'
   verification_hint: 'A versão anterior continua instalada. Não foi possível verificar a origem da versão. Se a raiz de assinatura mudou, reinstale com o comando oficial: {install_command}'
   tamper_hint: 'A versão anterior continua instalada. A assinatura da versão não foi aceita: ela pode ter sido adulterada. Não reinstale; avise em privado: https://github.com/Or4cu1o/mothdex-cli/security/advisories/new'

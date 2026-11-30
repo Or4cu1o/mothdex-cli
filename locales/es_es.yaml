@@ -106,6 +106,8 @@ ui:
     bundle_next: 'Paquete creado ({size}). Revísalo y adjúntalo a un informe de error; consulta mothdex help logs.'
     clear_ask: '¿Borrar las sesiones, los archivos de fallo y los paquetes de {path}? [s/N]'
     cleared: 'Borrados: {sessions} sesiones, {crashes} archivos de fallo, {bundles} paquetes.'
+    clear_partial: 'No se pudieron borrar algunos archivos de registro. Borrados: {sessions} sesiones, {crashes} archivos de fallo, {bundles} paquetes.'
+    clear_partial_hint: 'Revisa los permisos de los archivos en {path} y ejecuta mothdex logs clear de nuevo. --verbose muestra la causa.'
     column:
       session: 'Sesión'
       started: 'Inicio'
@@ -858,5 +860,6 @@ update:
   restored_hint: 'Se restauró la versión anterior. Inténtalo más tarde.'
   network_hint: 'La versión anterior sigue instalada. Comprueba la conexión e inténtalo de nuevo.'
   unchanged_hint: 'No se cambió nada en la instalación. La versión anterior sigue instalada. Intenta actualizar de nuevo más tarde.'
+  gui_missing_hint: 'La versión anterior sigue instalada. Instala de nuevo con el comando oficial: {install_command}'
   verification_hint: 'La versión anterior sigue instalada. No se pudo verificar el origen de la versión. Si cambió la raíz de firma, reinstala con el comando oficial: {install_command}'
   tamper_hint: 'La versión anterior sigue instalada. La firma de la versión no se aceptó: puede haber sido manipulada. No reinstales; avisa en privado: https://github.com/Or4cu1o/mothdex-cli/security/advisories/new'

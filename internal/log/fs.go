@@ -85,19 +85,88 @@ func sortByStem(names []string) []string {
 	return names
 }
 
-// prune removes all but the newest keep matching files, never the one named own. Best effort.
+// prune removes all but the newest keep matching files, never the one named own nor a session a
+// running process holds: that one stays beyond keep until a later prune. Best effort.
 func prune(dir string, pattern *regexp.Regexp, keep int, own string) {
 	names := matching(dir, pattern)
 	excess := len(names) - keep
+	remove := remover(pattern)
 	for _, n := range names {
 		if excess <= 0 {
 			return
 		}
 		if n != own {
-			_ = os.Remove(filepath.Join(dir, n))
+			_, _ = remove(filepath.Join(dir, n))
 			excess--
 		}
 	}
+}
+
+// remover is how the files matching pattern are deleted. Only sessions are ever locked, so crash
+// files and bundles are simply removed. removed is false without an error when the file stays
+// because it is held, or is already gone.
+func remover(pattern *regexp.Regexp) func(path string) (removed bool, err error) {
+	if pattern == sessionFilePattern {
+		return removeIdle
+	}
+	return removeFile
+}
+
+func removeFile(path string) (bool, error) {
+	err := os.Remove(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// lockCandidate tries the lock of a session about to be deleted. Tests replace it.
+var lockCandidate = tryLock
+
+// removeIdle deletes path unless a process holds its lock, as every running session does on its own
+// file (logs.md section 4). It holds that lock while deleting. Where the file system has no locks,
+// no session can hold one and the file is deleted; any other failure to try the lock keeps it, with
+// the error.
+func removeIdle(path string) (bool, error) {
+	f, err := openForLock(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }() // closing releases the lock
+	if free, err := lockCandidate(f); !lockUnsupported(err) && (!free || err != nil) {
+		return false, err
+	}
+	return removeFile(path)
+}
+
+// createSession creates the file of a session and locks it for as long as it stays open. Another
+// process may delete the file between the two steps; it is then created again. unlocked says why
+// the file returned is not held, nil when it is.
+func createSession(dir, base string) (f *os.File, id string, unlocked, err error) {
+	for range 3 {
+		f, id, err = createNew(dir, base, ".log")
+		if err != nil {
+			return nil, "", nil, err
+		}
+		named, unlocked := holdFile(f, filepath.Join(dir, id+".log"))
+		if named {
+			return f, id, unlocked, nil
+		}
+		_ = f.Close()
+	}
+	return nil, "", nil, fmt.Errorf("the session file in %s keeps being removed", dir)
+}
+
+// holdFile locks f, waiting out a process that is looking at the new file, and reports whether path
+// still names it. A lock that cannot be taken never stops a session; its cause is returned.
+func holdFile(f *os.File, path string) (named bool, unlocked error) {
+	unlocked = lockWithin(f, writeWait)
+	open, openErr := f.Stat()
+	at, atErr := os.Lstat(path)
+	return openErr == nil && atErr == nil && os.SameFile(open, at), unlocked
 }
 
 // createNew creates a file that did not exist, as base+ext or base-2+ext and so on, and returns it
