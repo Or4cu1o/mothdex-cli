@@ -446,6 +446,21 @@ Invoke-Install @{ BinDir = $g5; Uninstall = $true }
 Check 'uninstall does not follow the junction' ((Test-Path (Join-Path $victim 'keep.txt')) -and (Test-Path (Join-Path $g5 'mothdex-licenses')))
 
 
+# an entry the installer did not write: the notices folder is left exactly as it was
+$nf = Join-Path $root 'notices-foreign'
+Invoke-Install @{ Version = 'v1.3.0'; BinDir = $nf }
+$kept = Join-Path $nf 'mothdex-licenses\SDL2-zlib.txt'
+(Get-Item $kept).IsReadOnly = $false
+Set-Content -Path $kept -Value 'old'
+Set-Content -Path (Join-Path $nf 'mothdex-licenses\notes.txt') -Value 'mine'
+Invoke-Install @{ Version = 'v1.3.0'; BinDir = $nf }
+Check 'a foreign file: the reinstall completes and says the notices were not updated' ((-not $script:threw) -and ($script:output -match 'licence notices not updated'))
+Check 'a foreign file: no known notice is removed or replaced' (((Get-Content $kept) -eq 'old') -and (Test-Path (Join-Path $nf 'mothdex-licenses\NotoSans-OFL-1.1.txt')) -and (Test-Path (Join-Path $nf 'mothdex-licenses\notes.txt')))
+Check 'a foreign file: no staging folder left' (@(Get-ChildItem $nf -Force -Filter '.mothdex-licenses.new.*').Count -eq 0)
+Remove-Item (Join-Path $nf 'mothdex-licenses\notes.txt')
+Invoke-Install @{ Version = 'v1.3.0'; BinDir = $nf }
+Check 'a clean notices folder is replaced' ((Get-Content $kept -Raw).Trim() -cne 'old')
+
 # IC-4: a member name outside A-Za-z0-9._- is refused as unsafe, not only as unknown
 foreach ($pair in @(@('v1.4.1', 'space'), @('v1.4.2', 'star'))) {
   $dir = Join-Path $root ('bn-' + $pair[1])
@@ -880,7 +895,83 @@ exit `$LASTEXITCODE
   Set-Content -Path $victim -Value 'keep'
   [IO.File]::WriteAllText($st6, ((Get-Content $st6 -Raw) -replace '"alias": "mdex"', '"alias": "..\\victim"'))
   Invoke-Install @{ BinDir = $a6; Uninstall = $true }
-  Check 'hostile alias in the state: nothing it names is removed' ((Test-Path $victim) -and (Test-Path (Join-Path $a6 'mdex.exe')))
+  Check 'hostile alias in the state: nothing it names is removed' (Test-Path $victim)
+  Check 'an invalid state counts as absent: our own link goes' (-not (Test-Path (Join-Path $a6 'mdex.exe')))
+
+  # without a valid state: a link that is provably ours is adopted by a reinstall and removed by uninstall
+  $env:Path = $savedSessionPath
+  $a8 = Join-Path $root 'alias8'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $a8 }
+  $link8 = Join-Path $a8 'mdex.exe'
+  $st8 = Join-Path $a8 '.mothdex-install.json'
+  Remove-Item $st8
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $a8; DryRun = $true }
+  Check 'dry run keeps an adopted shortcut' ($script:output -match 'Would keep the shortcut')
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $a8 }
+  Check 'without a state our mdex is adopted, with no second shortcut' (((Get-State $a8).alias -ceq 'mdex') -and (-not (Test-Path (Join-Path $a8 'mthd.exe'))))
+  Check 'and the adopted link follows the new binary' (((& $link8) -eq 'mothdex 1.5.1') -and ((Get-LinkCount $link8) -eq 2))
+  Remove-Item $st8
+  $beforeUninstall = Get-RawPath
+  Invoke-Install @{ BinDir = $a8; Uninstall = $true }
+  Check 'uninstall without state removes our link' (-not (Test-Path $link8))
+  Check 'and never a PATH entry' ((Get-RawPath) -ceq $beforeUninstall)
+
+  $env:Path = $savedSessionPath
+  $a9 = Join-Path $root 'alias9'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $a9 }
+  Remove-Item (Join-Path $a9 '.mothdex-install.json'), (Join-Path $a9 'mdex.exe')
+  Set-Content -Path (Join-Path $a9 'mdex.exe') -Value 'mine'
+  Invoke-Install @{ BinDir = $a9; Uninstall = $true }
+  Check 'uninstall without state keeps a foreign mdex' ((Get-Content (Join-Path $a9 'mdex.exe')) -eq 'mine')
+
+  # a state that cannot be written leaves no shortcut of this run; an adopted one stays
+  $env:Path = $savedSessionPath
+  $b1 = Join-Path $root 'write1'
+  New-Item -ItemType Directory -Path (Join-Path $b1 '.mothdex-install.json') -Force | Out-Null
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b1; NoModifyPath = $true }
+  Check 'state write failure: success, no shortcut left' ((-not $script:threw) -and ($script:exitCode -eq 0) -and (-not (Test-Path (Join-Path $b1 'mdex.exe'))) -and (-not (Test-Path (Join-Path $b1 'mthd.exe'))))
+  Check 'and it says so' ($script:output -match 'could not be recorded')
+  [void](New-Item -ItemType HardLink -Path (Join-Path $b1 'mdex.exe') -Target (Join-Path $b1 'mothdex.exe'))
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $b1; NoModifyPath = $true }
+  Check 'state write failure: an adopted shortcut stays' ((& (Join-Path $b1 'mdex.exe')) -eq 'mothdex 1.5.1')
+
+  $env:Path = $savedSessionPath
+  $b2 = Join-Path $root 'write2'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b2; NoModifyPath = $true }
+  $hold = [IO.File]::Open((Join-Path $b2 '.mothdex-install.json'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+  try { Invoke-Install @{ Version = 'v1.5.0'; BinDir = $b2; Alias = 'other'; NoModifyPath = $true } } finally { $hold.Dispose() }
+  Check 'a rename that cannot be recorded keeps the old shortcut only' ((Test-Path (Join-Path $b2 'mdex.exe')) -and (-not (Test-Path (Join-Path $b2 'other.exe'))))
+  Check 'and the old state still matches' ((Get-State $b2).alias -ceq 'mdex')
+
+  # without a valid state no default shortcut of ours is left unrecorded, once the new state is written
+  $env:Path = $savedSessionPath
+  $c1 = Join-Path $root 'loose1'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $c1; NoModifyPath = $true }
+  Remove-Item (Join-Path $c1 '.mothdex-install.json')
+  [void](New-Item -ItemType HardLink -Path (Join-Path $c1 'mthd.exe') -Target (Join-Path $c1 'mothdex.exe'))
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $c1; NoModifyPath = $true; NoAlias = $true }
+  Check '-NoAlias without a state removes our links' ((-not (Test-Path (Join-Path $c1 'mdex.exe'))) -and (-not (Test-Path (Join-Path $c1 'mthd.exe'))) -and ((Get-State $c1).alias -ceq ''))
+  $env:Path = $savedSessionPath
+  $c2 = Join-Path $root 'loose2'
+  Invoke-Install @{ Version = 'v1.5.0'; BinDir = $c2; NoModifyPath = $true }
+  Remove-Item (Join-Path $c2 '.mothdex-install.json')
+  Invoke-Install @{ Version = 'v1.5.1'; BinDir = $c2; NoModifyPath = $true; Alias = 'other' }
+  Check 'a new -Alias without a state replaces our older mdex' ((Test-Path (Join-Path $c2 'other.exe')) -and (-not (Test-Path (Join-Path $c2 'mdex.exe'))) -and ((Get-State $c2).alias -ceq 'other'))
+  Remove-Item (Join-Path $c2 '.mothdex-install.json')
+  [void](New-Item -ItemType HardLink -Path (Join-Path $c2 'mdex.exe') -Target (Join-Path $c2 'mothdex.exe'))
+  Invoke-Install @{ BinDir = $c2; Uninstall = $true; Alias = 'other' }
+  Check 'uninstall -Alias without a state removes that link and the default one' ((-not (Test-Path (Join-Path $c2 'other.exe'))) -and (-not (Test-Path (Join-Path $c2 'mdex.exe'))))
+
+  # the lock file of mothdex upgrade goes with uninstall, when it is a regular file
+  $lock = Join-Path $b2 '.mothdex-update.lock'
+  New-Item -ItemType File -Path $lock | Out-Null
+  Invoke-Install @{ BinDir = $b2; Uninstall = $true; DryRun = $true }
+  Check 'dry run keeps the update lock' (Test-Path $lock)
+  Invoke-Install @{ BinDir = $b2; Uninstall = $true }
+  Check 'uninstall removes the update lock' (-not (Test-Path $lock))
+  New-Item -ItemType Directory -Path $lock | Out-Null
+  Invoke-Install @{ BinDir = $b2; Uninstall = $true }
+  Check 'a folder in its place stays' ((Test-Path $lock) -and ($script:output -match 'not a regular file'))
 } finally {
   if ($null -ne $savedPath) { $envKey.SetValue('Path', $savedPath, $savedKind) } else { $envKey.DeleteValue('Path', $false) }
   $envKey.Dispose()

@@ -102,11 +102,12 @@ $NoticeNames = @('README.md', 'Handjet-OFL-1.1.txt', 'NotoSans-OFL-1.1.txt', 'SD
 $ProbeSeconds = 20
 $RefreshUrl = 'http://127.0.0.1:1234/reloadgames'
 $StateName = '.mothdex-install.json'
+$LockName = '.mothdex-update.lock' # left by mothdex upgrade (update.md section 3)
 $StateMaxBytes = 16384
 $MaxPathLength = 32767
 $AliasDefaults = @('mdex', 'mthd')
 # shared by the functions below (a hashtable, so a child scope changes it without touching the user's session)
-$State = @{ Failed = $false; LauncherWritten = $false; LauncherRemoved = $false; PathResult = ''; PathAdded = $false; FromCmd = $false; Alias = '' }
+$State = @{ Failed = $false; LauncherWritten = $false; LauncherRemoved = $false; PathResult = ''; PathAdded = $false; FromCmd = $false; Alias = ''; AliasNew = '' }
 
 function Fail([string]$Message) { throw "mothdex install: $Message" }
 
@@ -403,12 +404,24 @@ function Remove-Licenses([string]$Dir, [bool]$Quiet) {
   try { [IO.Directory]::Delete($Dir, $false) } catch { if (-not $Quiet) { Write-Warning "kept ${Dir}: it holds files this installer did not write" } }
 }
 
-# Temp folder plus rename; read-only files; never through a link (T-70 IC-5).
+# True when every entry of the licences folder is a regular file named like a notice this installer ships.
+function Test-LicensesReplaceable([string]$Dir) {
+  foreach ($item in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if ($item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or ($NoticeNames -cnotcontains $item.Name)) { return $false }
+  }
+  return $true
+}
+
+# Temp folder plus rename; read-only files; never through a link (T-70 IC-5). An existing folder is checked as a whole
+# before anything in it is removed (update.md section 4).
 function Install-Licenses([string]$GuiStage, [string[]]$Names, [string]$BinDirPath) {
   if ($Names.Count -eq 0) { Write-Warning 'the GUI archive carries no THIRD_PARTY notices'; return }
   $dest = Join-Path $BinDirPath $LicensesName
   if ((Test-ReparsePoint $dest) -or ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $dest -PathType Container))) {
     Write-Warning "refusing ${dest}: it is a link or not a folder; licence notices not installed"; return
+  }
+  if ((Test-Path -LiteralPath $dest) -and -not (Test-LicensesReplaceable $dest)) {
+    Write-Warning "kept ${dest}: it holds files this installer did not write; licence notices not updated"; return
   }
   $tmp = Join-Path $BinDirPath ".$LicensesName.new.$PID"
   New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -713,16 +726,27 @@ function Remove-OldAliasFiles([string]$BinDirPath, [string]$Name) {
 
 # Points our shortcut at the mothdex.exe now in place and records the new link's file ID in the existing state (nothing
 # else in it changes), so that even an install that fails afterwards leaves no shortcut on the old binary.
-function Repair-OwnAlias([string]$BinDirPath, [string]$Name) {
+function Repair-OwnAlias([string]$BinDirPath, [string]$Name, [bool]$Recorded) {
   try {
     New-AliasLink $BinDirPath $Name
+    if (-not $Recorded) { return }
     $file = Join-Path $BinDirPath $StateName
     $id = Get-FileId (Join-Path $BinDirPath "$Name.exe")
     $text = [IO.File]::ReadAllText($file)
     if ($text -match '"alias_file_id"') { $text = $text -replace '"alias_file_id": "[0-9:]*"', "`"alias_file_id`": `"$id`"" }
     else { $text = $text -replace '("alias_kind": "hardlink",)(\r?\n)', "`$1`$2  `"alias_file_id`": `"$id`",`$2" }
-    Write-StateText $BinDirPath $text
+    $null = Write-StateText $BinDirPath $text
   } catch { Write-Warning "the shortcut $Name could not be updated: $($_.Exception.Message)" }
+}
+
+# The shortcuts that are provably ours without a valid state, in order: the chosen name and the defaults that are the very
+# file mothdex.exe is, which only holds before mothdex.exe is replaced or removed (install-state.md section 4).
+function Find-UnrecordedAlias([string]$BinDirPath) {
+  $names = @(@($Alias) + $AliasDefaults | Where-Object { $_ } | Select-Object -Unique)
+  $target = Join-Path $BinDirPath 'mothdex.exe'
+  foreach ($name in $names) {
+    if ((Test-AliasName $name) -and (Test-SameFile (Join-Path $BinDirPath "$name.exe") $target)) { $name }
+  }
 }
 
 # What holds the name, or '' when it is free. $Owned is the recorded shortcut that was proven to be ours.
@@ -793,18 +817,52 @@ function Remove-AliasLink([string]$BinDirPath, [string]$Name) {
   } catch { Write-Warning "could not remove ${link}: $($_.Exception.Message)" }
 }
 
-# Sets $State.Alias. $Owned is the recorded shortcut that was our hard link before mothdex.exe was replaced.
+# Sets $State.Alias, and $State.AliasNew to the shortcut this run creates. $Owned is the recorded or adopted shortcut that was
+# our hard link before mothdex.exe was replaced; it stays until the new state is written.
 function Update-Alias([string]$BinDirPath, [string]$Owned) {
   $name = Select-Alias $BinDirPath $Owned
   if ($name) {
-    try { New-AliasLink $BinDirPath $name }
+    try {
+      New-AliasLink $BinDirPath $name
+      if ($name -cne $Owned) { $State.AliasNew = $name }
+    }
     catch {
       Write-Warning "cannot create the shortcut $name (the file system may not support hard links): $($_.Exception.Message)"
       if ($Owned -and ($Owned -cne $name)) { $name = $Owned } else { $name = '' }
     }
   }
-  if ($Owned -and ($Owned -cne $name) -and (Test-Path -LiteralPath (Join-Path $BinDirPath "$Owned.exe"))) { Remove-AliasLink $BinDirPath $Owned }
   $State.Alias = $name
+}
+
+# After the new state is written: the shortcut it replaces goes.
+function Remove-ReplacedAlias([string]$BinDirPath, [string]$Owned) {
+  if ($Owned -and ($Owned -cne $State.Alias) -and (Test-Path -LiteralPath (Join-Path $BinDirPath "$Owned.exe"))) { Remove-AliasLink $BinDirPath $Owned }
+}
+
+# After the new state is written without a valid one before it: every other default shortcut of ours goes. $Found maps a
+# name to the file ID its link had while it was mothdex.exe; a file that has another one now stays.
+function Remove-UnrecordedAlias([string]$BinDirPath, [hashtable]$Found, [string]$Owned) {
+  foreach ($name in @($Found.Keys)) {
+    if (($name -ceq $State.Alias) -or ($name -ceq $Owned)) { continue }
+    $link = Join-Path $BinDirPath "$name.exe"
+    try {
+      if ((-not (Test-ReparsePoint $link)) -and (Test-Path -LiteralPath $link -PathType Leaf) -and ((Get-FileId $link) -ceq $Found[$name])) {
+        Write-Warning "removing the shortcut ${name}: no install state recorded it"
+        Remove-AliasLink $BinDirPath $name
+      }
+    } catch { Write-Warning "could not check ${link}: $($_.Exception.Message)" }
+  }
+}
+
+# The state could not be written: no shortcut that nothing records is left behind. An earlier one stays.
+function Undo-NewAlias([string]$BinDirPath, [string]$Owned) {
+  $name = $State.AliasNew
+  if (-not $name) { return }
+  if (Test-SameFile (Join-Path $BinDirPath "$name.exe") (Join-Path $BinDirPath 'mothdex.exe')) {
+    Remove-AliasLink $BinDirPath $name
+    Write-Warning "the shortcut $name was removed because it could not be recorded"
+  }
+  $State.Alias = $Owned
 }
 
 # Every value is checked again on read (TM-14). An invalid file counts as absent: warned about, nothing it names touched.
@@ -846,12 +904,13 @@ function Read-InstallState([string]$BinDirPath) {
 function ConvertTo-JsonString([string]$Value) { return '"' + $Value.Replace('\', '\\').Replace('"', '\"') + '"' }
 
 # Canonical layout, no byte order mark, atomic (temporary file in the same folder, then rename), never through a link.
+# Write-InstallState and Write-StateText return $false, after a warning, when nothing was written.
 function Write-InstallState([string]$BinDirPath, $Fields) {
   $file = Join-Path $BinDirPath $StateName
   $unavailable = 'mothdex upgrade will not be available for this install'
   if ((Test-ReparsePoint $file) -or (Test-Path -LiteralPath $file -PathType Container)) {
     Write-Warning "$file is not a regular file: left alone; $unavailable"
-    return
+    return $false
   }
   $lines = @()
   foreach ($key in $Fields.Keys) {
@@ -861,7 +920,7 @@ function Write-InstallState([string]$BinDirPath, $Fields) {
     else { $text = ConvertTo-JsonString $value }
     $lines += "  `"$key`": $text"
   }
-  Write-StateText $BinDirPath ("{`n" + ($lines -join ",`n") + "`n}`n")
+  return Write-StateText $BinDirPath ("{`n" + ($lines -join ",`n") + "`n}`n")
 }
 
 function Write-StateText([string]$BinDirPath, [string]$Json) {
@@ -869,7 +928,7 @@ function Write-StateText([string]$BinDirPath, [string]$Json) {
   $unavailable = 'mothdex upgrade will not be available for this install'
   if ((Test-ReparsePoint $file) -or (Test-Path -LiteralPath $file -PathType Container)) {
     Write-Warning "$file is not a regular file: left alone; $unavailable"
-    return
+    return $false
   }
   $tmp = Join-Path $BinDirPath "$StateName.new.$PID"
   try {
@@ -877,8 +936,10 @@ function Write-StateText([string]$BinDirPath, [string]$Json) {
     $stream = [IO.File]::Open($tmp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
     Move-Item -LiteralPath $tmp -Destination $file -Force
+    return $true
   } catch {
     Write-Warning "cannot write ${file}: $unavailable"
+    return $false
   } finally {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
   }
@@ -950,6 +1011,12 @@ if ($Uninstall) {
       Write-Warning "keeping ${link}: it is not the shortcut this installer created"
     }
   }
+  # without a valid state only a shortcut proven ours is removed, checked before mothdex.exe goes; never a PATH entry
+  if (-not $previous) {
+    foreach ($name in @(Find-UnrecordedAlias $BinDir)) {
+      if ($DryRun) { Write-Output "Would remove $(Join-Path $BinDir "$name.exe")" } else { Remove-AliasLink $BinDir $name }
+    }
+  }
   if (Test-Path -LiteralPath $exe) {
     if ($DryRun) { Write-Output "Would remove $exe" } else { Remove-Item -LiteralPath $exe -Force; Write-Output "Removed $exe" }
   } else { Write-Output "No binary at $exe" }
@@ -966,6 +1033,16 @@ if ($Uninstall) {
     if ($DryRun) { Write-Output "Would remove $licenses" } else {
       Remove-Licenses $licenses $false
       if (-not (Test-Path -LiteralPath $licenses)) { Write-Output "Removed $licenses" }
+    }
+  }
+  # the lock file of mothdex upgrade: ours when it is a regular file, not a link
+  $lock = Join-Path $BinDir $LockName
+  if ((Test-Path -LiteralPath $lock) -or (Test-ReparsePoint $lock)) {
+    if ((Test-ReparsePoint $lock) -or (-not (Test-Path -LiteralPath $lock -PathType Leaf))) { Write-Warning "keeping ${lock}: it is not a regular file" }
+    elseif ($DryRun) { Write-Output "Would remove $lock" }
+    else {
+      try { Remove-Item -LiteralPath $lock -Force; Write-Output "Removed $lock" }
+      catch { Write-Warning "could not remove ${lock}: $($_.Exception.Message)" }
     }
   }
   if ($launcherDir) {
@@ -997,7 +1074,7 @@ if ($Uninstall) {
       if (-not $keepState) { Remove-Item -LiteralPath $stateFile -Force; Write-Output "Removed $stateFile" }
     }
   } else {
-    Write-Output "note: no install state in ${BinDir}: a shortcut or PATH entry for it was not created by this installer, or must be removed by hand."
+    Write-Output "note: no install state in ${BinDir}: PATH entries are not removed without it; remove any for this folder by hand."
   }
   Write-Output 'Your configuration, data, history, cache and ROMs were not touched.'
   return
@@ -1084,8 +1161,15 @@ try {
     $previous = Read-InstallState $BinDir
     $owned = ''
     if (Test-OwnAlias $BinDir $previous) { $owned = $previous.Alias }
+    elseif ((-not $previous) -and (-not $NoAlias)) { $owned = [string](@(Find-UnrecordedAlias $BinDir) | Select-Object -First 1) }
     $name = Select-Alias $BinDir $owned
-    if ($name) { Write-Output "Would create the shortcut $(Join-Path $BinDir "$name.exe")" }
+    if ($name -and ($name -ceq $owned)) { Write-Output "Would keep the shortcut $(Join-Path $BinDir "$name.exe")" }
+    elseif ($name) { Write-Output "Would create the shortcut $(Join-Path $BinDir "$name.exe")" }
+    if (-not $previous) {
+      foreach ($other in @(Find-UnrecordedAlias $BinDir)) {
+        if (($other -cne $name) -and ($AliasDefaults -ccontains $other)) { Write-Output "Would remove $(Join-Path $BinDir "$other.exe")" }
+      }
+    }
     return
   }
 
@@ -1093,17 +1177,23 @@ try {
     New-Item -ItemType Directory -Path $BinDir | Out-Null
     if (-not $binInLocalAppData) { Protect-Folder $BinDir }
   }
-  # whether the recorded shortcut is ours is decided before mothdex.exe is replaced (TM-12, TM-13)
+  # whether a shortcut is ours (recorded, or adopted without a valid state) is decided before mothdex.exe is replaced
+  # (TM-12, TM-13)
   $previous = Read-InstallState $BinDir
   $owned = ''
+  $unrecorded = @{}
   if (Test-OwnAlias $BinDir $previous) {
     $owned = $previous.Alias
     Remove-OldAliasFiles $BinDir $owned
+  } elseif (-not $previous) {
+    $found = @(Find-UnrecordedAlias $BinDir)
+    if (($found.Count -gt 0) -and (-not $NoAlias)) { $owned = $found[0] }
+    foreach ($name in @($found | Where-Object { $AliasDefaults -ccontains $_ })) { $unrecorded[$name] = Get-FileId (Join-Path $BinDir "$name.exe") }
   }
   $new = Join-Path $BinDir ".mothdex.new.$PID.exe"
   Copy-Item -LiteralPath $staged -Destination $new -Force
   try { Move-Item -LiteralPath $new -Destination $exe -Force }
-  finally { if ($owned) { Repair-OwnAlias $BinDir $owned } }
+  finally { if ($owned) { Repair-OwnAlias $BinDir $owned ([bool]$previous) } }
   Write-Output "Installed $exe $Version ($signature)"
 
   $guiInstalled = $false
@@ -1167,12 +1257,17 @@ try {
       $aliasKind = 'hardlink'
       try { $aliasFileId = Get-FileId (Join-Path $BinDir "$($State.Alias).exe") } catch { Write-Warning "cannot identify the shortcut: $($_.Exception.Message)" }
     }
-    Write-InstallState $BinDir ([ordered]@{
+    $written = Write-InstallState $BinDir ([ordered]@{
         schema_version = 1; source = 'installer'; installer = 'install.ps1'; dir = $BinDir; version = $Version
         target = "windows_$arch"; profile = $profileId; gui = $guiInstalled; alias = $State.Alias; alias_kind = $aliasKind; alias_file_id = $aliasFileId
         path_added = $State.PathAdded; path_kind = $kind; path_file = ''; path_value = $value; launcher = $recordedLauncher
         installed_at = $installedAt; updated_at = $now; updated_by = 'installer'
       })
+    if ($written) {
+      if ($unrecorded.ContainsKey($owned) -and ($owned -cne $State.Alias)) { Write-Warning "removing the shortcut ${owned}: no install state recorded it" }
+      Remove-ReplacedAlias $BinDir $owned
+      Remove-UnrecordedAlias $BinDir $unrecorded $owned
+    } else { Undo-NewAlias $BinDir $owned }
     Show-FinalMessage $BinDir $Version
   }
 } finally {

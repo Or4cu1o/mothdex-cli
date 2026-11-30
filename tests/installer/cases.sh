@@ -926,6 +926,30 @@ check "notice files removed" absent $BATOCERA_BIN/mothdex-licenses/NotoSans-OFL-
 check "a foreign file with a plain name is kept" file_has "$BATOCERA_BIN/mothdex-licenses/notes.txt" mine
 check "so is the directory, with a note" out_has "kept $BATOCERA_BIN/mothdex-licenses"
 
+# an entry the installer did not write: the notices folder is left exactly as it was
+reset licenses-foreign-entry-reinstall
+fs_batocera
+inst --version v1.3.0
+L=$BATOCERA_BIN/mothdex-licenses
+echo old >$L/NotoSans-OFL-1.1.txt
+for foreign in notes.txt .hidden ..dots; do
+  echo mine >"$L/$foreign"
+  inst --version v1.3.0
+  check "reinstall completes ($foreign)" rc_is 0
+  check "no known notice removed or replaced ($foreign)" file_has $L/NotoSans-OFL-1.1.txt old
+  check "the other notices stay ($foreign)" test -f $L/SDL_GameControllerDB-zlib.txt
+  check "the foreign file stays ($foreign)" file_has "$L/$foreign" mine
+  check "says so ($foreign)" out_has "licence notices not updated"
+  check "no staging folder left ($foreign)" absent_all $BATOCERA_BIN/.mothdex-licenses.new.*
+  rm -f "$L/$foreign"
+done
+mkdir $L/Handjet-OFL-1.1.txt.d
+inst --version v1.3.0
+check "a folder inside: nothing replaced" file_has $L/NotoSans-OFL-1.1.txt old
+rmdir $L/Handjet-OFL-1.1.txt.d
+inst --version v1.3.0
+check "a clean folder is replaced" file_lacks $L/NotoSans-OFL-1.1.txt old
+
 # upgrade and --no-gui (5.5), uninstall (5.6)
 reset upgrade-v1-launcher
 fs_batocera
@@ -1403,13 +1427,137 @@ check "fallback" link_to_mothdex $GB/mthd
 inst --uninstall
 check "uninstall keeps the user file" text_is "$(cat $GB/mdex)" mine
 
-reset alias-foreign-link-to-mothdex
+reset alias-unrecorded-with-state
+inst --version v1.2.3 --no-alias
+ln -s mothdex $GB/mdex
+inst --version v1.2.3
+check "with a valid state a link it does not record is not claimed" file_has $ST '"alias": "mthd"'
+inst --uninstall
+check "and it survives uninstall" test -L $GB/mdex
+
+reset alias-adopted-without-state
 mkdir -p $GB
 ln -s mothdex $GB/mdex
 inst --version v1.2.3
-check "a link the state does not record is not claimed" file_has $ST '"alias": "mthd"'
+check "exit 0" rc_is 0
+check "our mdex is adopted" file_has $ST '"alias": "mdex"'
+check "no second shortcut" absent $GB/mthd
+rm $ST
+ln -s mothdex $GB/mthd
+inst --version v1.2.3 --dry-run
+check "dry run says it stays" out_has "Would keep the shortcut $GB/mdex"
+inst --version v1.2.3
+check "the first candidate wins" file_has $ST '"alias": "mdex"'
+check "the other default of ours is removed" absent $GB/mthd
+check "with a warning" out_has "removing the shortcut mthd"
+
+reset alias-unrecorded-no-alias
+mkdir -p $GB
+ln -s mothdex $GB/mdex
+ln -s mothdex $GB/mthd
+inst --version v1.2.3 --no-alias --dry-run
+check "dry run names them" out_has "Would remove $GB/mthd"
+check "and keeps them" link_to_mothdex $GB/mthd
+inst --version v1.2.3 --no-alias
+check "--no-alias without a state removes our links" absent_all $GB/mdex $GB/mthd
+check "recorded as none" file_has $ST '"alias": ""'
+
+reset alias-unrecorded-new-name
+mkdir -p $GB
+ln -s mothdex $GB/mdex
+inst --version v1.2.3 --alias other
+check "the new name is created" link_to_mothdex $GB/other
+check "and recorded" file_has $ST '"alias": "other"'
+check "the older mdex is removed" absent $GB/mdex
+
+reset alias-unrecorded-taken-name
+mkdir -p $GB
+ln -s mothdex $GB/mdex
+inst --version v1.2.3 --alias ls
+check "a taken name keeps our mdex" link_to_mothdex $GB/mdex
+check "and records it" file_has $ST '"alias": "mdex"'
+
+reset alias-unrecorded-write-fails
+mkdir -p $ST
+ln -s mothdex $GB/mdex
+ln -s mothdex $GB/mthd
+inst --version v1.2.3 --no-alias
+check "without a written state --no-alias leaves them" link_to_mothdex $GB/mthd
+inst --version v1.2.3 --alias other
+check "the new name goes" absent $GB/other
+check "mdex stays" link_to_mothdex $GB/mdex
+check "mthd stays" link_to_mothdex $GB/mthd
+
+reset alias-adopted-chosen
+mkdir -p $GB
+ln -s mothdex $GB/mx
+inst --version v1.2.3 --alias mx
+check "the chosen name is adopted" file_has $ST '"alias": "mx"'
+check "no default" absent $GB/mdex
+
+reset uninstall-without-state-alias
+SHELL=/bin/bash inst --version v1.2.3
+rm $ST
+inst --uninstall --dry-run
+check "dry run names our link" out_has "Would remove $GB/mdex"
+check "and keeps it" link_to_mothdex $GB/mdex
 inst --uninstall
-check "and it survives uninstall" test -L $GB/mdex
+check "our link is removed" absent $GB/mdex
+check "the PATH line stays" count_is /home/u/.bashrc "$LINE" 1
+
+reset uninstall-without-state-foreign
+mkdir -p $GB
+echo mine >$GB/mdex
+ln -s "$GB/mothdex" $GB/mthd
+ln -s mothdex $GB/mine
+inst --uninstall
+check "a foreign file stays" text_is "$(cat $GB/mdex)" mine
+check "a link with another text stays" test -L $GB/mthd
+check "a name that is no candidate stays" test -L $GB/mine
+ln -s mothdex $GB/mthd.tmp && rm $GB/mdex && mv $GB/mthd.tmp $GB/mdex
+inst --uninstall --alias mine
+check "the chosen candidate goes" absent $GB/mine
+check "and the default of ours too" absent $GB/mdex
+
+reset state-write-fails
+mkdir -p $ST
+inst --version v1.2.3
+check "exit 0" rc_is 0
+check "warned" out_has "mothdex upgrade will not be available"
+check "no unrecorded shortcut" absent_all $GB/mdex $GB/mthd
+check "says so" out_has "the shortcut mdex was removed because it could not be recorded"
+
+reset state-write-fails-adopted
+mkdir -p $ST
+ln -s mothdex $GB/mdex
+inst --version v1.2.3
+check "an adopted shortcut stays" link_to_mothdex $GB/mdex
+
+reset state-write-fails-rename
+inst --version v1.2.3
+mkdir -p /tmp/mvfail
+printf '#!/bin/sh\ncase $* in */.mothdex-install.json) exit 1 ;; esac\nexec /bin/mv "$@"\n' >/tmp/mvfail/mv
+chmod 0755 /tmp/mvfail/mv
+PATH=/tmp/mvfail:$PATH inst --version v1.2.3 --alias other
+check "exit 0" rc_is 0
+check "the new name is removed" absent $GB/other
+check "the recorded one stays" link_to_mothdex $GB/mdex
+check "and the old state still matches" file_has $ST '"alias": "mdex"'
+rm -rf /tmp/mvfail
+
+reset uninstall-update-lock
+inst --version v1.2.3
+: >$GB/.mothdex-update.lock
+inst --uninstall --dry-run
+check "dry run names the lock" out_has "Would remove $GB/.mothdex-update.lock"
+check "and keeps it" test -f $GB/.mothdex-update.lock
+inst --uninstall
+check "the lock is removed" absent $GB/.mothdex-update.lock
+echo keep >/tmp/victim
+ln -s /tmp/victim $GB/.mothdex-update.lock
+inst --uninstall
+check "a link in its place stays" test -L $GB/.mothdex-update.lock
+check "warned" out_has "not a regular file"
 
 reset alias-both-taken
 fake_cmd mdex
@@ -1491,7 +1639,10 @@ for bad in 's|"alias": "mdex"|"alias": "../../../../tmp/victim"|' 's|"alias": "m
   mkdir -p $GB && : >$GB/mothdex
   inst --uninstall
   check "warned ($bad)" out_has "not a valid install state"
-  check "nothing it names is removed ($bad)" test -L $GB/mdex -a -f /tmp/victim
+  check "nothing it names is removed ($bad)" text_is "$(cat /tmp/victim)" keep
+  # an invalid state counts as absent: our own link goes, as without a state
+  check "our shortcut is removed ($bad)" absent $GB/mdex
+  ln -s mothdex $GB/mdex
 done
 rm -f /tmp/good.json
 
