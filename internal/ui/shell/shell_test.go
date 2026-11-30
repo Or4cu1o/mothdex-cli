@@ -526,6 +526,17 @@ func TestHelp(t *testing.T) {
 	}
 }
 
+// The help of a subcommand is its own, and only names of commands reach the runner: a word after them, even "--",
+// cannot turn the help into a run (T-123).
+func TestHelpOfASubcommand(t *testing.T) {
+	r := newRig(t, false, lines("help cache clear", "help cache nope clear", "help download -- mario")...)
+	r.sh.Loop(context.Background())
+	want := [][]string{{"cache", "clear", "--help"}, {"cache", "--help"}, {"download", "--help"}}
+	if !reflect.DeepEqual(r.run.runs, want) {
+		t.Fatalf("runs %v, want %v", r.run.runs, want)
+	}
+}
+
 func TestClear(t *testing.T) {
 	r := newRig(t, true, lines("clear")...)
 	r.sh.o.Clear = clearScreen
