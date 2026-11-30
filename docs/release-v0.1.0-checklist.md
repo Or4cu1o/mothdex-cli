@@ -1,5 +1,7 @@
 # Release checklist: mothdex-cli v0.1.0
 
+For later releases use [release-checklist.md](release-checklist.md); this page records v0.1.0.
+
 Owner: Guindaste (T-23). Status: rehearsed on `v0.1.0-rc.1` at `d9b1c99` (run 45064517334), verified by Ensaio (T-95).
 Companion to [release.md](release.md) (how the pipeline works) and
 [contracts/cli/release-artifacts.md](contracts/cli/release-artifacts.md) (artifact names, stable from this release on).
