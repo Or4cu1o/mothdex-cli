@@ -64,6 +64,9 @@ type env struct {
 	after func(d time.Duration, msg tea.Msg) tea.Cmd
 	seq   *atomic.Int64
 	num   *message.Printer // numbers with the grouping of the locale
+	// panicRef is the ref of the first panic guard recorded, which is what stopped the program; nil with none. It is
+	// set on the goroutine that panicked.
+	panicRef atomic.Pointer[string]
 }
 
 // realAfter is the production timer.

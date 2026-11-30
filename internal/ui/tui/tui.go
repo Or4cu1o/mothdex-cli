@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"runtime/debug"
 	"sync/atomic"
@@ -44,19 +45,32 @@ func Run(ctx context.Context, tenv cli.TUIEnv) int {
 			}
 		}()
 	}
-	if _, err := p.Run(); err != nil {
-		if ctx.Err() != nil || errors.Is(err, tea.ErrProgramKilled) {
-			return exitInterrupted
-		}
-		_, _ = fmt.Fprintln(tenv.Stderr, "mothdex:", err)
-		f := e.failureOf(&app.Error{Code: app.CodeInternal, Message: "the TUI stopped", Cause: err})
-		_, _ = fmt.Fprintln(tenv.Stderr, " ", cli.CodeLine(e.t, e.st.utf8, f.code, f.ref))
-		if f.log != "" {
-			_, _ = fmt.Fprintln(tenv.Stderr, " ", cli.LogLine(e.t, f.log))
-		}
-		return 1
+	_, err := p.Run()
+	return e.finish(ctx, tenv.Stderr, err)
+}
+
+// finish is the exit code of a run that ended with err, after saying on stderr what a person needs for it.
+func (e *env) finish(ctx context.Context, stderr io.Writer, err error) int {
+	if err == nil {
+		return 0
 	}
-	return 0
+	// A panic comes first: Bubble Tea reports one as a killed program too, which alone means an interrupt.
+	ref := e.panicRef.Load()
+	if ref == nil && !errors.Is(err, tea.ErrProgramPanic) && (ctx.Err() != nil || errors.Is(err, tea.ErrProgramKilled)) {
+		return exitInterrupted
+	}
+	_, _ = fmt.Fprintln(stderr, "mothdex:", err)
+	var f failure
+	if ref != nil { // guard already logged it: the ref shown is the one of the crash file
+		f = failure{code: app.CodeInternal, ref: *ref, log: e.rep.LogPath()}
+	} else {
+		f = e.failureOf(&app.Error{Code: app.CodeInternal, Message: "the TUI stopped", Cause: err})
+	}
+	_, _ = fmt.Fprintln(stderr, " ", cli.CodeLine(e.t, e.st.utf8, f.code, f.ref))
+	if f.log != "" {
+		_, _ = fmt.Fprintln(stderr, " ", cli.LogLine(e.t, f.log))
+	}
+	return 1
 }
 
 // guard writes the crash file of a panic in Init, Update, View or a command while the stack is still there, and
@@ -113,6 +127,7 @@ func (g guard) crash() {
 		ref := g.e.rep.Ref("tui", &app.Error{Code: app.CodeInternal, Message: "panic", Cause: fmt.Errorf("%v", v)},
 			slog.String("stack", string(debug.Stack())))
 		_, _ = g.e.rep.Logs.WriteCrash(v, debug.Stack(), ref) // the log line already holds the stack
+		g.e.panicRef.CompareAndSwap(nil, &ref)
 	}
 	panic(v)
 }
