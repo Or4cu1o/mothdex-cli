@@ -59,24 +59,49 @@ func Run(ctx context.Context, tenv cli.TUIEnv) int {
 	return 0
 }
 
-// guard writes the crash file of a panic in Update or View while the stack is still there, and
+// guard writes the crash file of a panic in Init, Update, View or a command while the stack is still there, and
 // lets Bubble Tea recover and restore the terminal.
 type guard struct {
 	m tea.Model
 	e *env
 }
 
-func (g guard) Init() tea.Cmd { return g.m.Init() }
+func (g guard) Init() tea.Cmd {
+	defer g.crash()
+	return g.command(g.m.Init())
+}
 
 func (g guard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer g.crash()
 	next, cmd := g.m.Update(msg)
-	return guard{next, g.e}, cmd
+	return guard{next, g.e}, g.command(cmd)
 }
 
 func (g guard) View() tea.View {
 	defer g.crash()
 	return g.m.View()
+}
+
+// command is cmd under the same guard. Bubble Tea runs each command on a goroutine of its own and recovers a panic
+// there, and runs the commands of a batch on further ones, so those are guarded too. A tea.Sequence would not be:
+// its message type is not exported, and no screen uses one.
+func (g guard) command(cmd tea.Cmd) tea.Cmd {
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		defer g.crash()
+		msg := cmd()
+		batch, ok := msg.(tea.BatchMsg)
+		if !ok {
+			return msg
+		}
+		guarded := make(tea.BatchMsg, len(batch))
+		for i, c := range batch {
+			guarded[i] = g.command(c)
+		}
+		return guarded
+	}
 }
 
 func (g guard) crash() {
