@@ -503,6 +503,31 @@ func TestFormatting(t *testing.T) {
 	}
 }
 
+// An error may name a message and a hint more precise than the ones of its code, as the command line reads them; a
+// named message with a value missing leaves the service's own text (T-123, R-171).
+func TestAnErrorMayNameItsMessageAndHint(t *testing.T) {
+	bundle, err := i18n.Load(locales.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := map[string]any{"message_key": "ui.logs.cannot_open", "hint_key": "ui.cli.export.write_hint", "path": "/tmp/logs"}
+	for _, c := range []struct {
+		locale    string
+		args      map[string]any
+		msg, hint string
+	}{
+		{"en_us", named, "Cannot open a file manager here. The logs are in /tmp/logs", "Nothing was written. Check the folder and its permissions."},
+		{"pt_br", named, "Não é possível abrir um gerenciador de arquivos aqui. Os logs estão em /tmp/logs", "Nada foi gravado. Confira a pasta e as permissões."},
+		{"pt_br", map[string]any{"message_key": "ui.logs.cannot_open"}, "the service text", "Os detalhes estão em /tmp/mothdex.log. Por favor, relate o problema."},
+	} {
+		e := &env{t: bundle.New(c.locale), logPath: "/tmp/mothdex.log"}
+		f := e.describe(&app.Error{Code: app.CodeInternal, Message: "the service text", Args: c.args})
+		if f.msg != c.msg || f.hint != c.hint {
+			t.Errorf("%s %v: message %q, hint %q", c.locale, c.args, f.msg, f.hint)
+		}
+	}
+}
+
 func TestFailureOfLocalizesAndCleans(t *testing.T) {
 	bundle, err := i18n.Load(locales.FS)
 	if err != nil {

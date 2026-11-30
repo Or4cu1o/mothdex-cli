@@ -97,6 +97,37 @@ func TestHistoryRequeuesAFailedRowAndReloadsWhenAJobEnds(t *testing.T) {
 	}
 }
 
+// Esc during the write leaves History, and another screen may cover it: the result still reaches the person
+// (T-123, issue #123). An existing file cannot ask from there, so it says why nothing was written.
+func TestAnExportResultShowsWhereTheUserIs(t *testing.T) {
+	saved := exportDoneMsg{path: "out.csv", target: "out.csv"}
+	exists := exportDoneMsg{path: "out.csv", err: &app.Error{Code: errCodeExists, Args: map[string]any{"path": "out.csv"}}}
+	for _, c := range []struct {
+		name string
+		keys []string
+		msg  exportDoneMsg
+		want string
+	}{
+		{"saved after Esc", []string{"H", "esc"}, saved, "Saved out.csv"},
+		{"an existing file after Esc", []string{"H", "esc"}, exists, "out.csv already exists."},
+		{"an existing file under another screen", []string{"H", "S"}, exists, "out.csv already exists."},
+	} {
+		h := newHarness(t, historySvc())
+		h.leaveSearchField()
+		h.keys(c.keys...)
+		h.send(c.msg)
+		if !strings.Contains(h.view(), c.want) {
+			t.Errorf("%s: want %q:\n%s", c.name, c.want, h.view())
+		}
+		if c.keys[1] == "S" { // back on History, no question is left waiting for an answer
+			h.keys("esc")
+			if h.top() != scHistory || strings.Contains(h.view(), "Overwrite?") {
+				t.Errorf("%s: a question left behind:\n%s", c.name, h.view())
+			}
+		}
+	}
+}
+
 func TestHistoryExportAsksBeforeOverwriting(t *testing.T) {
 	svc := historySvc()
 	h := newHarness(t, svc)
