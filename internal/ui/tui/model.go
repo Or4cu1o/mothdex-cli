@@ -264,6 +264,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onEvent(msg)
 	case enqueuedMsg:
 		return m.onEnqueued(msg)
+	case exportDoneMsg:
+		return m.onExported(msg)
 	case retriedMsg:
 		next, cmd := m.onEnqueued(msg.enq)
 		out, fan := next.(model).fanout(msg)

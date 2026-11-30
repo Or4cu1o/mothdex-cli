@@ -149,8 +149,9 @@ func (s historyScreen) update(msg tea.Msg, rt *shared) (screen, tea.Cmd) {
 			return s.load(rt)
 		}
 		return s, nil
-	case exportDoneMsg:
-		return s.onExported(msg, rt)
+	case exportDoneMsg: // only an existing file, and only while History is on screen (model.onExported)
+		s.over = &overwriteAsk{path: msg.path}
+		return s, nil
 	case retriedMsg: // a failed Enqueue gives the records back (the record id is the job id)
 		if msg.enq.err != nil {
 			s.queued = without(s.queued, msg.ids)
@@ -178,17 +179,20 @@ func (s historyScreen) onLoaded(msg histMsg, rt *shared) (screen, tea.Cmd) {
 	return s, nil
 }
 
-func (s historyScreen) onExported(msg exportDoneMsg, rt *shared) (screen, tea.Cmd) {
+// onExported tells the result of an export wherever the person is: Esc leaves History while the file is being
+// written. An existing file goes to History, to ask before overwriting, only while it is the screen shown;
+// elsewhere the message says why nothing was written.
+func (m model) onExported(msg exportDoneMsg) (tea.Model, tea.Cmd) {
+	rt := m.rt()
+	if msg.err == nil {
+		return m.showToast(rt.T("ui.cli.export.saved", i18n.Args{"path": clean(msg.target)}), toastInfo)
+	}
 	var ae *app.Error
-	switch {
-	case msg.err == nil:
-		return s, toastCmd(rt.T("ui.cli.export.saved", i18n.Args{"path": clean(msg.target)}), toastInfo)
-	case errors.As(msg.err, &ae) && ae.Code == errCodeExists:
-		s.over = &overwriteAsk{path: msg.path}
-		return s, nil
+	if errors.As(msg.err, &ae) && ae.Code == errCodeExists && m.top().id() == scHistory {
+		return m.fanout(msg)
 	}
 	f := rt.failureOf(msg.err)
-	return s, toastCmd(f.msg+" "+f.tag(), toastError)
+	return m.showToast(f.msg+" "+f.tag(), toastError)
 }
 
 func (s historyScreen) onKey(ev keyEv, rt *shared) (screen, tea.Cmd) {
