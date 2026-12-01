@@ -285,18 +285,39 @@ type ReloadResult struct {
   Readers take the pointer once per operation, and a reload publishes a new snapshot in one store. `ConfigList`
   marks a key whose file value differs from the running value (additive `Setting.Pending bool`), so the Settings
   labels stay true after a restart-only change.
+- **Diff rules (T-139b).**
+  - A key is reported only when its canonical effective value, after the startup env and flag precedence, differs
+    from the running value. A file edit or a source change that leaves that value equal is not reported in any
+    list.
+  - `Setting.Pending` is computed on every read and never sticky: reverting a value clears it. A key whose
+    effective source is `env` or `flag` has `Pending` false. It is listed in `Overridden` only when its file-layer
+    value **changed since the last successful reload** (or startup) and differs from the running value. A file value
+    that was already shadowed is not reported again on every reload.
+  - An absent file means defaults, the same as at startup and after `config reset all`.
+- **Startup snapshot and force (T-139b).**
+  - The composer may hand the service the validated startup `Result`, so the running snapshot is exactly what
+    startup used, without a second read.
+  - `ReloadConfig` validates with the startup `--force` grant. `ConfigGet` and `ConfigList` keep reading with
+    `Force` so that a stored `overwrite` can still be shown and repaired.
+- **`ConfigSet` and `ConfigReset` do not reload**, and there is no combined call. The UI calls `ReloadConfig`
+  after a successful set. A failed reload after a successful set is shown as exactly that: the value is saved, and
+  the reload error is shown with it. The one-shot CLI never reloads.
 
 **Key classes** (one table in `internal/config` next to the specs; every key has exactly one class):
 
 | Class | Keys | When it applies |
 |---|---|---|
-| live | `interface.*` (language, color, confirm_downloads, page_size), `gui.*` (confirm_button, which is the keymap, text_size, safe_area), `download.prefer.*`, `download.boxart` | at the swap. The UI re-reads them and redraws: a language change reloads the UI catalog on the next frame. There is no `theme` key (config.md §2) |
+| live | `interface.*` (language, color, confirm_downloads, page_size), `gui.*` (confirm_button, which is the keymap, text_size, safe_area), `download.prefer.*`, `download.boxart` | at the swap. The UI re-reads them and redraws: a language change reloads the UI catalog on the next frame. There is no `theme` key (config.md §2). `interface.confirm_downloads` has two consumers: the UI prompt follows it at the swap, and the downloader's size confirmation, held in each cached downloader's config, takes it at the next idle rebuild. Changing that needs no proxy change |
 | idle | `download.concurrency`, `max_attempts`, `not_found_retries`, `first_byte_timeout`, `idle_timeout`, `on_exists`, `max_file_size`, `verify` | at the next moment no job is active. Listed in `Pending` until then. The downloads part drops its cached downloaders and builds new ones with the new values |
 | restart | `api.*`, `cache.*`, `paths.*`, `log.*`, `update.*`, `profile.*`, `download.dir`, `download.allowed_hosts` | on next start. These choose the client, cache, log files, where files land and the launcher-folder and host checks, so they stay fixed for the process life |
 
 **Downloads in progress.** A reload never changes an active or queued job. A queued job keeps its destination and
 settings from `Enqueue`. Only jobs enqueued after an idle swap see idle-class values. `on_exists: overwrite` still
 needs `--force` (config.md §5).
+- The idle swap happens under the downloads lock, at zero active jobs. It drops the cached downloaders, and
+  `Enqueue` reads the snapshot under the same lock, so a batch never mixes old and new values.
+- `download.max_attempts`, `not_found_retries`, the two timeouts and `max_file_size` reach the downloader from the
+  config. Before T-139b they were ignored in favour of the proxy defaults; that bug gets one regression test.
 
 **Failure in the UI.** The UI shows the error and its hint in a toast (TUI) or a dialog (GUI) and keeps running with
 the old values. The Settings screen shows the running values.
