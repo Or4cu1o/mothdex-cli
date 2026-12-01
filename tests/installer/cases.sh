@@ -490,9 +490,7 @@ FAKE_FSTYPE=exfat inst --version v1.3.0
 check "exFAT bin_dir as root on batocera installs" rc_is 0
 check "binary installed" test -x /userdata/system/bin/mothdex
 check "warns about missing file permissions" out_has "has no file permissions"
-check "launcher dir covered by the same rule" test -f /userdata/roms/ports/Mothdex.sh
-# Batocera runs a Port with bash, so a launcher in a folder others can write is not chmodded (umask mode)
-check "and the launcher is not chmodded there" mode_is /userdata/roms/ports/Mothdex.sh 644
+check "launcher dir covered by the same rule" test -x /userdata/roms/ports/Mothdex.sh
 for fst in vfat msdos ntfs ntfs3 fuseblk; do
   reset "fat-$fst"
   fs_batocera

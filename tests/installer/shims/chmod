@@ -1,6 +1,7 @@
 #!/bin/sh
-# chmod stand-in: with FAKE_NOEXEC_LAUNCHER a launcher never gets the exec bit, as on a card mounted without it.
-# Anything else is the real chmod.
+# chmod stand-in: records every call in $FAKE_LOG.chmod. With FAKE_NOEXEC_LAUNCHER a launcher never gets the exec bit,
+# as on a card mounted without it. Anything else is the real chmod.
+printf '%s\n' "$*" >>"$FAKE_LOG.chmod"
 if [ -n "${FAKE_NOEXEC_LAUNCHER:-}" ]; then
   case ${2:-} in */.Mothdex.sh.*) set -- 0644 "$2" ;; esac
 fi

@@ -243,7 +243,7 @@ a packaging bug, so it is reported as an error. As on Linux, neither `mothdex-gu
 | `mothdex-gui` (`mothdex-gui.exe`) | `bin_dir`, next to `mothdex` | Linux `0755`; Windows the `bin_dir` ACL (TH-31) |
 | `SDL2.dll` (Windows only) | `bin_dir`, next to `mothdex-gui.exe` | the `bin_dir` ACL. Never in a folder other users can write (PR-69-backlog) |
 | `mothdex-licenses/` (§6) | `bin_dir` | read-only files |
-| `Mothdex.sh` / `Mothdex.bat` | `launcher.dir` (§2.1) | `0755` on Linux, except in the ROCKNIX `ports` folder and in any folder trusted by an exception (profiles.md §4, T-140): there the file keeps the umask mode and is not chmodded, because Batocera and ROCKNIX run it with bash. muOS chmods it before the rename |
+| `Mothdex.sh` / `Mothdex.bat` | `launcher.dir` (§2.1) | `0755` on Linux, except in the ROCKNIX `ports` folder and in any folder trusted by an exception (profiles.md §4, T-140): there the file keeps the umask mode and is not chmodded, because Batocera and ROCKNIX run it with bash. muOS keeps it only when it is executable: nothing is chmodded in a folder trusted by an exception (T-140b), where the mount gives the mode |
 
 - Each binary is written to a temp name in `bin_dir`, then renamed, as `install_binary` does today. The launcher is
   written last, so a crash mid-install never leaves a launcher pointing at a missing GUI.
@@ -260,12 +260,12 @@ a packaging bug, so it is reported as an error. As on Linux, neither `mothdex-gu
 | Recalbox | `/recalbox/share/system/bin` ⚠ | if eligible (runs from a desktop or terminal session only) | none (`launcher: none`; no generic shell-Port system in 11.0, OQ-PRT-8) |
 | RetroBat | `%LocalAppData%\Programs\mothdex` | always (Windows archive) | `Mothdex.bat` in `<RetroBat>\roms\windows` |
 | ROCKNIX | `/storage/bin` ⚠ (created `0755 root`; on `PATH`) | if eligible | `Mothdex.sh` in `/storage/roms/ports` |
-| muOS | `/mnt/mmc/MUOS/application/Mothdex` ⚠ (exFAT: exec-bit probe and fallback apply) | if eligible | `Mothdex.sh` in `${MATCH}/Ports`, kept only if `[ -x ]` holds after writing (profiles.md §4) |
+| muOS | `/mnt/mmc/MUOS/application/Mothdex` ⚠ (exFAT: the `noexec` check or exec-bit probe and its fallback apply) | if eligible | `Mothdex.sh` in `${MATCH}/Ports`, kept only if `[ -x ]` holds after writing (profiles.md §4) |
 
 On Batocera and Recalbox shares without permission bits, the TH-31 root-only FAT exception of profiles.md §4 applies
 to the launcher folder, and every file is written there by the T-140 procedure of profiles.md §4 (random name,
 `set -C`, `mv -T`, no `chmod` of the Batocera launcher). Batocera runs a shell Port as `/bin/bash <script>` (OQ-PRT-5, Verified from source),
-so the **script** needs no exec bit; the binaries in `bin_dir` still do, which the exec-bit probe checks (B8).
+so the **script** needs no exec bit; the binaries in `bin_dir` still do: on a share the mount must give it, which the installer checks on the staged binary and against `noexec` (T-140b, B8).
 
 ### 5.5 Upgrade
 

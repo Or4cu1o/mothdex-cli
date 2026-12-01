@@ -31,6 +31,9 @@ share() { # folder... : each one 0777
   done
 }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+# No chmod at all on a path of the shares: the mode comes from the mount, and a chmod by path could be redirected.
+no_chmod_on_shares() { ! grep -Eq ' /(userdata|recalbox|storage|mnt)/' "$FAKE_LOG.chmod" 2>/dev/null; }
+cli_executable() { [ -x $BATO_BIN/mothdex ]; }
 both_executable() { [ -x "$1/mothdex" ] && [ -x "$1/mothdex-gui" ]; }
 
 # Plants "<name>.<pid of the installer>" for every guessable name in each folder (exec keeps the pid), then installs.
@@ -42,6 +45,7 @@ planted_inst() { # kind (link, dirlink, fifo), folders, install.sh arguments...
   for real in /usr/bin/timeout /bin/timeout; do
     if [ -x "$real" ]; then break; fi
   done
+  : >"$FAKE_LOG.chmod" # only the installer's own calls count
   # shellcheck disable=SC2016  # expanded by the inner shell
   "$real" 60 sh -c 'kind=$1 dirs=$2 names=$3 victim=$4; shift 4
     for d in $dirs; do for n in $names; do
@@ -74,7 +78,7 @@ for fst in ntfs ntfs3 fuseblk exfat; do
     check "state written" regular $BATO_BIN/.mothdex-install.json
     check "state records the launcher" file_has $BATO_BIN/.mothdex-install.json "\"launcher\": \"$BATO_PORTS/Mothdex.sh\""
     check "launcher is the template" text_is "$(cat $BATO_PORTS/Mothdex.sh)" "$V3_TEMPLATE"
-    check "launcher not chmodded" mode_is $BATO_PORTS/Mothdex.sh 644
+    check "no chmod on the share" no_chmod_on_shares
     check "binaries renamed with mv -T" file_has "$FAKE_LOG.mv" "$BATO_BIN/mothdex-gui"
     check "planted names untouched in bin_dir" planted_left $BATO_BIN 5
     check "planted names untouched in ports" planted_left $BATO_PORTS 5
@@ -91,6 +95,7 @@ for kind in link fifo; do
   check "exit 0, no hang" rc_is 0
   ex_victim_unchanged "recalbox $kind" file
   check "CLI and GUI installed" both_executable $RECAL_BIN
+  check "no chmod on the share" no_chmod_on_shares
   check "recalbox has no launcher" test -z "$(find /recalbox -name Mothdex.sh)"
   check "planted names untouched" planted_left $RECAL_BIN 5
 
@@ -109,7 +114,7 @@ done
 
 # Even a link at the very random name (a stubbed source) is refused by the check and the noclobber write.
 SUFFIX_X=cccccccccccccccc
-for name in .mothdex-exec-test .mothdex.new .mothdex-gui.new .mothdex-licenses.new .mothdex-install.json.new; do
+for name in .mothdex.new .mothdex-gui.new .mothdex-licenses.new .mothdex-install.json.new; do
   victim='file'
   if [ $name = .mothdex-licenses.new ]; then victim=dir; fi
   reset_share "batocera-at-the-name-$name"
@@ -199,6 +204,85 @@ check "installed" rc_is 0
 check "no folder created behind the link" absent /tmp/ex-dir/roms/ports
 check "launcher skipped" out_has "launcher skipped"
 chmod 0755 /userdata
+
+# No exec test and no chmod in an exception folder: what the mount gives is checked on the staged file, and a noexec
+# mount is read from the mount table.
+reset_share batocera-no-exec-test
+fs_batocera
+share $BATO_BIN
+ln -s /tmp/ex-victim $BATO_BIN/.mothdex-exec-test.$SUFFIX_X
+make_ex_victim file
+FAKE_FSTYPE=ntfs3
+FAKE_SUFFIX=$SUFFIX_X
+export FAKE_FSTYPE FAKE_SUFFIX
+inst --no-gui --bin-dir $BATO_BIN --version v1.3.0
+check "no probe file is staged, so its name does not matter" rc_is 0
+check "installed" cli_executable
+for case_name in no-mount-exec noexec-mount; do
+  reset_share "batocera-$case_name"
+  fs_batocera
+  share $BATO_BIN
+  FAKE_FSTYPE=exfat
+  export FAKE_FSTYPE
+  if [ $case_name = no-mount-exec ]; then
+    FAKE_NO_MOUNT_EXEC=1
+    export FAKE_NO_MOUNT_EXEC
+    why="does not make files executable"
+  else
+    printf '%s\n' "20 1 179:1 / /userdata rw,noexec - exfat /dev/mmcblk0p2 rw" >"$MOUNTS"
+    FAKE_MOUNTINFO=$MOUNTS
+    export FAKE_MOUNTINFO
+    why="cannot install into"
+  fi
+  : >"$FAKE_LOG.chmod"
+  inst --bin-dir $BATO_BIN --version v1.3.0
+  check "refused" rc_not0
+  check "says why" out_has "$why"
+  check "nothing left" test -z "$(ls -A $BATO_BIN)"
+  check "no chmod on the share" no_chmod_on_shares
+done
+reset_share batocera-noexec-mount-falls-back
+fs_batocera
+share $BATO_BIN
+printf '%s\n' "20 1 179:1 / $BATO_BIN rw,noexec - exfat /dev/mmcblk0p2 rw" >"$MOUNTS"
+FAKE_FSTYPE=exfat
+FAKE_MOUNTINFO=$MOUNTS
+export FAKE_FSTYPE FAKE_MOUNTINFO
+inst --no-gui --version v1.3.0
+check "default bin_dir mounted noexec: falls back" rc_is 0
+check "installed in the fallback" test -x "$HOME/.local/bin/mothdex"
+for fst in exfat rocknix-exfat; do
+  reset_share "no-chmod-$fst"
+  if [ $fst = exfat ]; then
+    fs_muos mmc
+    mkdir -p /mnt/mmc/bin /mnt/mmc/ROMS/Ports
+    chmod 0777 /mnt/mmc/bin /mnt/mmc/ROMS/Ports
+    : >"$FAKE_LOG.chmod"
+    FAKE_FSTYPE=exfat inst --bin-dir /mnt/mmc/bin --version v1.3.0
+    port=/mnt/mmc/ROMS/Ports/Mothdex.sh
+  else
+    fs_rocknix
+    share /storage/bin
+    : >"$FAKE_LOG.chmod"
+    FAKE_FSTYPE=exfat inst --version v1.3.0
+    port=$ROC_PORT
+  fi
+  check "$fst: installed" rc_is 0
+  check "$fst: launcher written" test -f "$port"
+  check "$fst: no chmod on the share" no_chmod_on_shares
+done
+reset_share muos-no-mount-exec-launcher
+fs_muos mmc
+mkdir -p /mnt/mmc/ROMS/Ports
+chmod 0777 /mnt/mmc/ROMS/Ports
+FAKE_FSTYPE=exfat
+FAKE_NO_MOUNT_EXEC=1
+export FAKE_FSTYPE FAKE_NO_MOUNT_EXEC
+inst --version v1.3.0
+check "installed" rc_is 0
+check "no launcher without the exec bit" absent /mnt/mmc/ROMS/Ports/Mothdex.sh
+check "warned" out_has "cannot be made executable"
+check "no temporary file" no_temp /mnt/mmc/ROMS/Ports
 
 # muOS: a Ports folder that is a link is not searched for old launchers.
 reset_share muos-linked-ports-folder

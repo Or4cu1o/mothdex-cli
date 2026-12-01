@@ -379,9 +379,9 @@ link_in_a_share_on_the_way() {
 # --- writes into a folder trusted only by an exception -------------------------------------------------------------
 
 # Others can write such a folder, and some of these filesystems hold links and pipes. So: an unpredictable temporary
-# name, one write with noclobber, chmod only where needed and only on a regular file not yet renamed, mv -T, and no
-# write, chmod or check by path after the rename. noclobber only refuses an existing regular file: it is the random
-# name that protects against a planted link or pipe.
+# name, one write with noclobber, never a chmod (the mount gives the mode, and a chmod by path could be redirected),
+# mv -T, and no write or check by path after the rename. noclobber only refuses an existing regular file: it is the
+# random name that protects against a planted link or pipe.
 
 ensure_tmp() {
   [ -n "$TMP" ] || TMP=$(mktemp -d "${TMPDIR:-/tmp}/mothdex-install.XXXXXX") || die "cannot create a temporary directory"
@@ -440,13 +440,6 @@ stage_write() {
   rm -f "$STAGE" 2>/dev/null || :
   NEWSTAGE=""
   return 1
-}
-
-# chmod of a staged file, only while it is still the regular file written above. A share may refuse chmod: whether the
-# file can run is proven by running it (bin_dir) or tested before the rename (muOS launcher).
-chmod_staged() { # mode, file
-  [ -f "$2" ] && [ ! -L "$2" ] || return 1
-  chmod "$1" "$2" 2>/dev/null || :
 }
 
 # --- the ROCKNIX named firmware directory (profiles.md section 4) ------------------------------------------------
@@ -521,24 +514,20 @@ named_dir_ok() {
 }
 
 # A bin_dir on NTFS/exFAT or a noexec mount cannot run the binary: prove it with a throwaway script.
+# In a folder trusted only by an exception nothing is written to find out: the mount table says whether it is noexec,
+# the staged binaries must come out executable, and the GUI is probed anyway.
 can_exec_in() {
   if [ "$BIN_EXC" -eq 1 ]; then
-    stage_write "$1/.mothdex-exec-test" exec_test_text || return 1
-    probe=$STAGE
-    NEWFILE=$probe
-    chmod_staged 0755 "$probe" || { rm -f "$probe"; return 1; }
-  else
-    probe="$1/.mothdex-exec-test.$$"
-    if ! exec_test_text 2>/dev/null >"$probe"; then return 1; fi
-    chmod 0755 "$probe" 2>/dev/null || { rm -f "$probe"; return 1; }
+    if on_noexec_mount "$1"; then return 1; fi
+    return 0
   fi
+  probe="$1/.mothdex-exec-test.$$"
+  if ! printf '#!/bin/sh\nexit 0\n' 2>/dev/null >"$probe"; then return 1; fi
+  chmod 0755 "$probe" 2>/dev/null || { rm -f "$probe"; return 1; }
   if "$probe" >/dev/null 2>&1; then rc=0; else rc=1; fi
   rm -f "$probe"
-  NEWFILE=""
   return $rc
 }
-
-exec_test_text() { printf '#!/bin/sh\nexit 0\n'; }
 
 # Returns 0 when dir ($1) is usable as bin_dir, after creating it unless this is a dry run. BIN_EXC=1 when it is trusted
 # only by an exception.
@@ -777,7 +766,11 @@ EOF
 # Stages a copy of file $1 as an executable in bin_dir under prefix $2 and sets STAGE; any failure ends the install.
 stage_executable() {
   if [ "$BIN_EXC" -eq 1 ]; then
-    { stage_write "$BIN_DIR/$2" cat "$1" && chmod_staged 0755 "$STAGE"; } || die "cannot write safely into $BIN_DIR"
+    stage_write "$BIN_DIR/$2" cat "$1" || die "cannot write safely into $BIN_DIR"
+    if [ ! -x "$STAGE" ]; then
+      rm -f "$STAGE"
+      die "$BIN_DIR does not make files executable (see its mount options); pass --bin-dir"
+    fi
   else
     STAGE="$BIN_DIR/$2.$$"
     NEWSTAGE=$STAGE
@@ -1063,7 +1056,13 @@ install_launcher() {
   if [ "$PROFILE" = muos ]; then remove_other_card_launchers; fi
 }
 
-launcher_text() { printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BIN_DIR"; }
+launcher_text() {
+  cat <<LAUNCHER
+#!/bin/sh
+$MARKER
+exec "$BIN_DIR/mothdex-gui"
+LAUNCHER
+}
 
 launcher_done() {
   LAUNCHER_WRITTEN=1
@@ -1093,8 +1092,8 @@ write_plain_launcher() { # target
   fi
 }
 
-# Into a folder trusted only by an exception, or the ROCKNIX ports folder. Batocera and ROCKNIX run the file with bash,
-# so it is not chmodded; muOS runs it directly, so it is, and is tested before the rename.
+# Into a folder trusted only by an exception, or the ROCKNIX ports folder: never chmodded. Batocera and ROCKNIX run the
+# file with bash; muOS runs it directly, so the staged file must be executable, as the mount made it.
 write_safe_launcher() { # target
   if ! safe_write_possible; then
     warn "$SAFE_WHY: launcher skipped"
@@ -1106,7 +1105,7 @@ write_safe_launcher() { # target
   fi
   NEWSTAGE=$STAGE
   if [ "$PROFILE" = muos ]; then
-    if ! chmod_staged 0755 "$STAGE" || [ ! -x "$STAGE" ] || on_noexec_mount "$LAUNCHER_DIR"; then
+    if [ ! -x "$STAGE" ] || on_noexec_mount "$LAUNCHER_DIR"; then
       rm -f "$STAGE"
       NEWSTAGE=""
       remove_launcher_in "$LAUNCHER_DIR" "it cannot run on this card"
