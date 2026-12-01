@@ -77,8 +77,32 @@ EmuDeck and RetroDECK (inferred names, T1e §4).
 
 `folders` keys must be Mothdex platform ids from `/platforms`; unknown keys are a load warning. **Values** (T-16 CR-2,
 CR-3) must be a single local component (`filepath.IsLocal`, no separator), and the loader **rejects** (error, profile
-not loaded) any value equal to a launcher folder (`ports`, `ports_scripts`, `windows`, or the last component of
-`launcher.dir`), so a download can never land where the frontend runs scripts. Embedded profiles are
+not loaded) any value equal to a launcher folder (the list below, or the last component of `launcher.dir`), so a
+download can never land where the frontend runs scripts.
+
+**Launcher folders (T-138a, T-138b).** One list for every profile (`config.LauncherFolders`): `ports`, `ports_scripts`, `windows`; ROCKNIX `heroic`, `moonlight`, `mplayer` (they run `.sh`,
+T-136 §2.3); muOS `scripts`, `script`, `port`, `externalports`, `externalport`, `external`, `apps`, `app` (auto-assigned
+to "External - Ports", T-136 M21). Comparison uses muOS's own normalization on both sides: lowercase, then remove
+` `, `-`, `_` and `+`. It then applies the existing look-alike folding. So `Apps`, `external-ports` and `Ports_Scripts`
+all match. The list is global, because a refusal costs only an `--allow-executable` on a folder that is safe elsewhere,
+while a per-profile list could miss a rename.
+
+- **Where the normalized comparison applies.** It applies in three places, the same way in each:
+  - the loader, on `folders` values;
+  - `IsLauncherPath`, on `-o`, `profile.rom_root` and every `DestDir` result;
+  - the download confiner's launcher check, which compares the link-resolved destination, so a symlink on an ext4
+    card into `External-Ports` is caught.
+- **Scanned roots (T-138b).** A path is a launcher path when it is, or lies inside, `<scanned root>/<name>` for any
+  listed name. The check covers every scanned root of the profile, not only the matched ROM root. A new optional
+  field, `roms.scanned_roots` (absolute paths, additive to `schema: 1`), lists them; it defaults to `[roms.root]`, and `roms.root` is **always** included, even when a
+  profile or a user override sets the list without it (T-138c).
+  - `rocknix`: `/storage/roms`, `/storage/games-internal/roms`, `/storage/games-external/roms` (the bind or overlay
+    sources, T-136 R10).
+  - `muos`: `/mnt/usb/ROMS`, `/mnt/sdcard/ROMS`, `/mnt/mmc/ROMS` (the union, T-136 M9), plus `/mnt/union/ROMS` ⚠.
+- **muOS residual (accepted, T-138b).** A muOS user can assign the "External - Ports" core to any folder by hand.
+  exFAT makes every downloaded file executable. The deny list cannot cover either case: it only stops Mothdex from
+  choosing such a folder itself. The normalization above is the rule T-136 M21 describes. That muOS strips nothing
+  beyond lowercase and ` -_+` is not verified in its code. Embedded profiles are
 validated in CI. User overrides go in `<config dir>/profiles/<id>.yaml`, which replaces the embedded profile with the
 same id, or adds a new one.
 
@@ -93,6 +117,8 @@ same id, or adds a new one.
 | `retrobat` | config `profile.retrobat_path` containing `RetroBat.exe` + `retrobat.ini` ✅; else `C:\RetroBat\RetroBat.exe` ⚠; registry not used ⚠ | `<retrobat>\roms` ✅ | per_system | `%LocalAppData%\Programs\mothdex` (per-user, TH-31; T-21b) | `bat` in `<retrobat>\roms\windows` ✅ (`ports` takes only `.libretro`) | `http_get` reloadgames ✅ |
 | `emudeck` | dir `${HOME}/Emulation/roms` ✅ (any: glob `/run/media/*/Emulation/roms` ✅, card name varies) | the matched dir | per_system (ES-DE names ⚠ inferred) | `${HOME}/.local/bin` ⚠ | `none` (Steam/ES-DE shortcut: backlog) | `manual` (no ES-DE HTTP reload ⚠) |
 | `retrodeck` | dir `${HOME}/retrodeck/roms` ✅ (custom path inside the Flatpak config ⚠: user sets `profile.rom_root`) | the matched dir | per_system (ES-DE names) | `${HOME}/.local/bin` ⚠ | `none` (backlog) | `manual` |
+| `rocknix` | os_release `OS_NAME=ROCKNIX` ✅ (no `ID`/`NAME` keys, so no other probe matches) | `/storage/roms` ✅ (never `games-internal`/`games-external`) | per_system | `/storage/bin` ⚠ (on `PATH` ✅; update survival inferred) | `sh` in `/storage/roms/ports` ✅ (run as `bash <file>`) | `http_get` reloadgames ✅ |
+| `muos` | os_release `ID=muos` ✅ (all) + any: dir `/mnt/sdcard/ROMS` ✅, dir `/mnt/mmc/ROMS` ✅ | the matched dir (SD2 when present, else SD1) | per_system (free-form names, `friendly` list ✅) | `/mnt/mmc/MUOS/application/Mothdex` ⚠ | `sh` in `${MATCH}/Ports` ⚠ (run directly: shebang and exec bit required) | `none` ⚠ (explorer re-reads folders) |
 | `generic` | always (fallback, priority 0) | `<paths.data>/ROMs`; portable: `<exe dir>/ROMs` (config.md) | per_platform_id | OS default (installer's choice) | `none` | `none` |
 
 ✅ = Confirmed in T1e (source or docs, not hardware). ⚠ = Unverified or Inferred: it must be confirmed by the community
@@ -102,7 +128,14 @@ beta before the profile is called stable.
 layout comes from `emudeck` or `retrodeck`. If both match, that is ambiguous, so `generic` is selected with a hint to
 set `profile.id`. EmuDeck and RetroDECK on other Linux hosts (SteamOS, Fedora) use the same profiles.
 
-**Detection order** is by `priority`: `batocera` 100, `emuelec` 90, `lakka` 90, `recalbox` 80, `retrobat` 80,
+**muOS detection** has no version-file probe: a `file` probe in `all` would yield `${MATCH}` (its directory) before
+the ROM-root `dir` probes, and the root would point at `/opt/muos/config/system`. A stray `/mnt/sdcard/ROMS` on the
+root fs with no SD2 mounted would make it the root (T-136 B-M4), a beta item.
+
+**Knulli** writes `/usr/share/batocera/batocera.version`, so it matches `batocera` today (T-136 R6). This is accepted
+(same layout) but unverified on a device. JELOS has `OS_NAME=JELOS` and matches nothing (`generic`).
+
+**Detection order** is by `priority`: `batocera` 100, `emuelec` 90, `lakka` 90, `rocknix` 90, `muos` 90, `recalbox` 80, `retrobat` 80,
 `emudeck` 50, `retrodeck` 50, `generic` 0. A profile is selected only if its ROM root also exists and is writable (or
 creatable, for `generic`).
 
@@ -147,6 +180,61 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
   is inside `/userdata` or `/recalbox/share`, is not a symlink, is owned by root, and `stat -f` proves the filesystem
   is exFAT, FAT or NTFS (`exfat`, `vfat`, `msdos`, `ntfs`, `ntfs3`, `fuseblk`). The installer then warns that any
   process or SMB client that can write there can replace the binary. A failed detection keeps the refusal.
+  - **T-138a: the FAT-family exception also covers `rocknix` (dir inside `/storage`) and `muos` (dir inside
+    `/mnt/mmc` or `/mnt/sdcard`)**, with the same conditions (root, not a symlink, owned by root, `stat -f` type in
+    the list). On muOS's ext4 cards and on ROCKNIX's ext4 `/storage`, the normal rule applies, except for the named
+    firmware directory below.
+  - **Named firmware directory (T-138a, T-138b).** A world-writable launcher dir is accepted only when **all** of
+    these hold:
+    1. the profile is `rocknix` **and** `/etc/os-release` has `OS_NAME=ROCKNIX` (`--profile rocknix` alone is not
+       enough, because EmuELEC also has `/storage/roms/ports`);
+    2. the installer runs as root;
+    3. the dir is exactly `/storage/roms/ports` after `realpath`, and no component of it is a symlink;
+    4. it is owned by root, with mode `0777` or `1777` (the tmpfiles `d … 0777` that ROCKNIX re-applies at boot; the
+       installer never chmods it);
+    5. the `dir_safe` ancestor rule still holds: no ancestor of it is writable by others unless sticky. This is also
+       checked, always, on the fixed sources `/storage/games-internal/roms` and `/storage/games-external/roms` and
+       their ancestors, when they exist. Otherwise the dir is refused. If B15 shows that these ancestors are `0777` on
+       real devices, ROCKNIX gets no launcher until a new decision.
+    6. **mountinfo only fails closed (T-138c).** The installer never derives a source path from
+       `/proc/self/mountinfo`: for a bind mount, field 4 is a path inside the source filesystem, and an overlay's
+       `lowerdir`/`upperdir` sit in the super options with comma and octal escapes. It reads the `/storage/roms` entry
+       only to refuse the launcher in any of these cases:
+       - the entry is missing or cannot be parsed;
+       - it contains an octal escape (`\0NN`), which the installer does not unescape;
+       - it names a source other than the two fixed ones.
+    7. `/storage/roms/ports` is not itself a mount point: its device (`stat -c %d`) equals that of `/storage/roms`,
+       or of the known source it resolves to, and mountinfo has no entry for it (T-138c).
+
+    **Write procedure** (no step touches the target by path after the rename):
+    - **Unpredictable temp name (T-138c):** `.Mothdex.sh.` plus at least 10 characters `[a-z0-9]` read from
+      `/dev/urandom`, or `mktemp -u` with at least 10 `X`. Never a PID, a timestamp or a counter. When neither source
+      works, the launcher is skipped.
+    - Write it with `set -C` set (`printf > "$tmp"`). `set -C` refuses **only an existing regular file**: dash, bash
+      and busybox ash follow an existing symlink and open a FIFO without `O_EXCL`. So the protection against a planted
+      symlink, FIFO or device is the unpredictable name. On a write error, the launcher is skipped.
+    - No `chmod`: `runemu.sh` runs `bash <file>` and sets `+x` itself (T-136 R19).
+    - Rename with no-target-directory semantics: `mv -T -f "$tmp" "$dir/Mothdex.sh"`. The installer checks once, in its
+      own private temp dir, that `mv -T` works. When it does not, the launcher is skipped with a warning.
+    - After the rename, Mothdex never reads, chmods or checks the file. On any failure it removes the temp name with
+      `rm -f` (unlink never follows a symlink).
+
+    The exception never covers `bin_dir`: `/storage/bin` is created `0755 root` and must pass the normal rule. Every
+    other world-writable dir is still refused.
+  - **Marker check (T-138b).** Before reading a launcher's marker (`has_marker`, rewrite and uninstall), the installer
+    requires a regular file (`[ -f ] && [ ! -L ]`), so a FIFO, a directory or a symlink is never opened. A file
+    that fails the check is left alone. Removal is `rm -f` by name. Residual (accepted, T-138c): a FIFO swapped in
+    between the regular-file check and the marker read can hang the installer. Only someone who can already replace
+    the launcher can do this, so it is a denial of service and nothing more.
+  - **Warning (T-138b).** Like the FAT exception, the named exception prints: "Any process, or a network share client,
+    that can write /storage/roms/ports can replace Mothdex.sh, which EmulationStation runs as root."
+  - **Residual risk (accepted, T-138a, T-138b):** a local process or a writable network share can replace
+    `Mothdex.sh` between installs. This gives no new privilege, since the same writer can already add its own `.sh`
+    to that folder. But it can hijack a trusted entry that the user starts on purpose. Whether ROCKNIX's Samba share
+    exposes `roms` writable by default is not verified (beta item B26). The binaries stay safe because `bin_dir` is not
+    world-writable. On the FAT-family cards of `rocknix` and `muos`, the FAT warning applies. A muOS launcher **must**
+    be executable: after writing, the installer checks `[ -x ]`, and when the exec bit does not stick (exFAT mount
+    mask) it removes the file and skips the launcher with a warning.
 
 ## 5. Folder map (Mothdex id → frontend folder)
 
@@ -162,6 +250,8 @@ Regente decisions D18 (`pc` → `windows`, `tg16`/`tgcd` names, arcade unmapped)
 | `retrodeck` | 48 | false | ES-DE names; RetroDECK's own layout not checked in its repository |
 | `emudeck` | 48 | false | ES-DE names; EmuDeck's layout is Inferred |
 | `recalbox` | 40 | false | `system.ini` names: 51 of 146 read, the rest Inferred from directory names |
+| `rocknix` | 45 | true | basename of `SYSTEM_PATH` in `config/emulators/*.conf` ([T-136](../../research/T-136-rocknix-muos.md) §2.3); some systems are SoC-gated, the folder name stays right |
+| `muos` | 38 | true | each name is in its system's `friendly` list of `core.json`, so muOS's matcher assigns it (T-136 §3.3). muOS creates no folders itself |
 | `lakka`, `generic` | — | — | `per_platform_id` layout (folder = Mothdex id) |
 
 Rules for the map (D18):
@@ -183,11 +273,15 @@ Rules for the map (D18):
   `roms\windows`), so the loader rejects that value and downloads into it need `--allow-executable` (downloader §6.2).
   EmuELEC and Recalbox have no Windows system (D18: none).
 
+**Regente naming decision (T-138a, D18 style):** `scd` → `segacd` on `rocknix` and `muos` (both also accept
+`megacd`). `ngcd` → `neocd` on `rocknix` (its only name) and `neogeocd` on `muos` (the majority name). `dsi` stays
+unmapped (ROCKNIX's `ndsiware` is not adopted), and so does `pc` (D19; ROCKNIX `windows` runs `.sh`).
+
 ## 6. Config additions (config.md §2)
 
 ```yaml
 profile:
-  id: auto            # auto | batocera | emuelec | recalbox | lakka | retrobat | emudeck | retrodeck | generic
+  id: auto            # auto | batocera | emuelec | recalbox | lakka | rocknix | muos | retrobat | emudeck | retrodeck | generic
   rom_root: ""        # overrides the profile's root
   retrobat_path: ""   # Windows: RetroBat install dir
   folders: {}         # Mothdex id -> folder, merged over the profile map
@@ -200,5 +294,6 @@ Env: `MOTHDEX_PROFILE_ID`, `MOTHDEX_PROFILE_ROM_ROOT`, … (config.md §4 rule).
 
 - OQ-PRO-1: moved to Risks & Backlog (device verification by the community beta, D4).
 - OQ-PRO-2: accepted. ES-DE maps `md` to `megadrive`; users can override per folder.
-- OQ-PRO-3: moved to Risks & Backlog (ROCKNIX and muOS, post-1.0 with PortMaster).
+- OQ-PRO-3: ROCKNIX and muOS researched in [T-136](../../research/T-136-rocknix-muos.md) and specified in T-138a
+  (Guindaste implements after Sentinela's review). PortMaster integration stays post-1.0.
 - OQ-PRO-4 (D19): `pc` stays unmapped in v0.1. D18's `pc` → `windows` conflicts with the launcher-folder rule (CR-3); users who want it pass `-o` and `--allow-executable`.
