@@ -45,6 +45,7 @@ reset_ports() {
 }
 
 # A run that must not block on a pipe: bounded by the real timeout (the shim of that name only records).
+# shellcheck disable=SC2034  # RC is read by rc_is (cases.sh)
 bounded_inst() {
   for real in /usr/bin/timeout /bin/timeout; do
     if [ -x "$real" ]; then break; fi
