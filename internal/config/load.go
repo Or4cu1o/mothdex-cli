@@ -33,6 +33,7 @@ type Result struct {
 	vals     map[string]any
 	src      map[string]Source
 	order    []string // keys in list order
+	file     *Result  // validated defaults + file, before environment and flags
 }
 
 // Load merges defaults < file < env < flags per key and validates every layer.
@@ -47,10 +48,14 @@ func Load(o Options) (Result, error) {
 		flagVals[k] = v
 	}
 	st := newState()
+	if err := st.apply(SourceFile, fileVals); err != nil {
+		return Result{}, err
+	}
+	file := st.result(nil)
 	for _, l := range []struct {
 		src  Source
 		vals map[string]any
-	}{{SourceFile, fileVals}, {SourceEnv, envVals}, {SourceFlag, flagVals}} {
+	}{{SourceEnv, envVals}, {SourceFlag, flagVals}} {
 		if err := st.apply(l.src, l.vals); err != nil {
 			return Result{}, err
 		}
@@ -58,7 +63,9 @@ func Load(o Options) (Result, error) {
 	if err := st.checkOverwrite(o.Force); err != nil {
 		return Result{}, err
 	}
-	return st.result(slices.Concat(warnings, envWarnings, st.warnings)), nil
+	res := st.result(slices.Concat(warnings, envWarnings, st.warnings))
+	res.file = &file
+	return res, nil
 }
 
 // checkOverwrite refuses download.on_exists=overwrite that a file or the environment supplies
@@ -123,7 +130,7 @@ func (st *state) result(warnings []string) Result {
 	var cfg Config
 	order := make([]string, 0, len(st.vals))
 	for _, s := range schema {
-		s.bind(&cfg, st.vals[s.key()])
+		s.bind(&cfg, cloneValue(st.vals[s.key()]))
 		order = append(order, s.key())
 	}
 	cfg.Profile.Folders = map[string]string{}
@@ -140,8 +147,8 @@ func (st *state) result(warnings []string) Result {
 	}
 	return Result{
 		Config:   cfg,
-		Warnings: warnings,
-		vals:     maps.Clone(st.vals),
+		Warnings: slices.Clone(warnings),
+		vals:     cloneValues(st.vals),
 		src:      maps.Clone(st.src),
 		order:    append(order, folderKeys...),
 	}
@@ -223,9 +230,10 @@ func checkVersion(raw any) error {
 
 // Setting is one effective value for `config list` and `config get`.
 type Setting struct {
-	Key    string
-	Value  any // bool, int, float64, string (durations and sizes as text) or []string
-	Source Source
+	Key     string
+	Value   any // bool, int, float64, string (durations and sizes as text) or []string
+	Source  Source
+	Pending bool // desired effective value differs from the running value
 }
 
 // Settings lists every effective value in schema order, folder overrides last.
@@ -250,5 +258,5 @@ func (r Result) Get(key string) (Setting, error) {
 
 func (r Result) setting(key string) Setting {
 	s, _ := lookup(key)
-	return Setting{Key: key, Value: s.out(r.vals[key]), Source: r.src[key]}
+	return Setting{Key: key, Value: cloneValue(s.out(r.vals[key])), Source: r.src[key]}
 }

@@ -30,10 +30,19 @@ func TestConfigReadsAFileHoldingOverwriteAndCanFixIt(t *testing.T) {
 	if err := s.ConfigSet("download.on_exists", "rename"); err != nil {
 		t.Fatal(err)
 	}
+	if got, _ := s.ConfigGet("download.on_exists"); got.Value != "overwrite" {
+		t.Fatalf("setter reloaded: %+v", got)
+	}
+	if _, err := s.ReloadConfig(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ := s.ConfigGet("download.on_exists"); got.Value != "rename" {
 		t.Fatalf("after set: %+v", got)
 	}
 	if err := s.ConfigReset("all"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReloadConfig(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.ConfigGet("download.on_exists"); got.Source != "default" {

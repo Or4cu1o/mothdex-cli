@@ -17,6 +17,9 @@ import (
 func (s *Service) Search(ctx context.Context, q SearchQuery) (SearchPage, error) {
 	if q.PageSize < 1 || q.PageSize > maxPageSize {
 		q.PageSize = s.o.PageSize
+		if snap := s.settings.Load(); snap != nil {
+			q.PageSize = snap.running.Config.Interface.PageSize
+		}
 	}
 	if q.Page < 1 {
 		q.Page = 1
@@ -182,13 +185,17 @@ func (s *Service) DBInfo(ctx context.Context) (Result[mothdex.DBInfo], error) {
 // out of range is invalid_request, a link off the downloader allowlist fails with untrusted_url
 // (T-16 case 28).
 func (s *Service) Links(ctx context.Context, ref Ref, sel LinkSelector) ([]LinkChoice, error) {
+	return s.links(ctx, ref, sel, s.defaultPreference())
+}
+
+func (s *Service) links(ctx context.Context, ref Ref, sel LinkSelector, defaults Preference) ([]LinkChoice, error) {
 	res, err := s.Entry(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 	pref := sel.Prefer
 	if len(pref.Languages)+len(pref.Formats)+len(pref.Sources) == 0 && pref.Size == SizeNone {
-		pref = s.o.Prefer
+		pref = defaults
 	}
 	if sel.Index != 0 {
 		return s.explicitLink(res.Value.Links, sel.Index)
