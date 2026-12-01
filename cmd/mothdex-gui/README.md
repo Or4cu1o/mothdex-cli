@@ -30,6 +30,10 @@ Flags take one dash or two (`-config` and `--config` are the same). There are no
 The window carries the moth app icon (`internal/ui/gui/assets/mothdex-icon-256.png`, T-83a) through `SDL_SetWindowIcon`; SDL2 takes one picture per window,
 and the X11 and Windows drivers use it (Wayland and the dummy driver ignore it). If it cannot be set, the log says so and the window opens with the default icon.
 
+In Explorer, `mothdex-gui.exe` shows the same moth: a Windows resource made from `winres/mothdex.ico`. The release builds
+generate it (`.goreleaser.yaml`, `scripts/gen-winres`); the object is not committed, so for a local `go build` with the
+icon run `go run ./scripts/gen-winres` from the repository root first.
+
 Exit codes ([`cli-output.md`](../../docs/contracts/cli/cli-output.md) §4.1):
 
 | Code | Meaning |

@@ -17,7 +17,8 @@ SHA-256 checked, never cached). Every archive carries the licence notices of the
 `scripts/gen-go-notices.sh` writes those files from the module list of each binary, and the `Release check` job fails when a file is not current;
 `scripts/verify-dist.sh` checks each built binary's `go version -m` against the file in its archive. `checksums.txt` lists all 28 archives and SBOMs and the 3 installers, and the cosign
 bundle signs it; the attestation covers every listed file. `scripts/verify-dist.sh` checks the
-members, the loader and the build flags of every archive, and the snapshot check runs the
+members, the loader and the build flags of every archive, and that `mothdex-gui.exe` carries exactly the committed
+icon (`scripts/gen-winres -verify`), and the snapshot check runs the
 installers' own member rules against the GUI archives (`scripts/check-gui-archives.sh`). The
 names, contents, targets and the `uname` mapping are in the contract above.
 

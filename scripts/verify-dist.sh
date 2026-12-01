@@ -2,7 +2,7 @@
 # Verifies the GoReleaser output in a dist directory: archive names and
 # contents, binary format and build settings per target, version info,
 # SBOMs and checksums, the GUI archives (members, loader, gui tag, the
-# pinned SDL2.dll) and the stamped installers. Runs the linux CLI binaries (arm via qemu-user-static).
+# pinned SDL2.dll, the icon of the Windows exe) and the stamped installers. Runs the linux CLI binaries (arm via qemu-user-static).
 #
 # Usage: scripts/verify-dist.sh [dist-dir] [expected-version]
 # Without an expected version the version must look like X.Y.Z-snapshot.
@@ -202,6 +202,8 @@ $(diff <(echo "$want_members") <(echo "$members") || true)"
     scripts/fetch-sdl2-windows.sh "$tmp/sdl2" >/dev/null || fail "could not refetch the pinned SDL2.dll"
     cmp -s "$tmp/sdl2/SDL2.dll" "$dir/SDL2.dll" || fail "$name: SDL2.dll is not the pinned one"
     sdl2_checked=1
+    # the icon Explorer shows: the resources of the exe are exactly those of the committed .ico
+    go run ./scripts/gen-winres -verify "$dir/$bin" || fail "$name: $bin does not carry the committed icon"
   fi
 done
 [ "$sdl2_checked" -eq 1 ] || fail "the Windows GUI archive was not checked"

@@ -53,6 +53,17 @@ Every GitHub release `vX.Y.Z` (tag with a `v`) contains exactly:
 Not built: `windows_386`, `windows_arm`, `darwin_386`, `darwin_arm`. `linux_riscv64` (Batocera jh7110) may be added
 later (additive). The `mothdex` binaries are static (`CGO_ENABLED=0`, `-trimpath`). `mothdex-gui` is built the same way but on Linux it is dynamic: it needs the system loader to find `libSDL2-2.0.so.0` (gui.md §2, ports.md §3), so the installer proves it starts before installing it.
 
+**Windows GUI icon (T-135).** `mothdex-gui.exe` (`windows_amd64`) carries exactly one icon in its resources, the one
+in `cmd/mothdex-gui/winres/mothdex.ico` (size and SHA-256 pinned in `internal/ui/gui/assets/PINS.md`). A GoReleaser
+`before` hook runs `go run ./scripts/gen-winres`, code of this repository using only the standard library. The hook
+writes `cmd/mothdex-gui/rsrc_windows_amd64.syso`, which is gitignored and never committed, and the linker picks it
+up for that target only. The CLI binaries and the Linux GUI are unchanged. `scripts/verify-dist.sh` fails the release
+when the exe's resources are not exactly those of the committed `.ico`.
+- **Deliberately absent (decision, T-135):** no manifest, so DPI awareness and elevation stay at the Windows defaults.
+  No version information, so no strings have to follow the tag. Adding either is a change to this contract.
+- **A new Windows GUI target** (for example `windows_arm64`) needs its own `rsrc_windows_<arch>.syso`. `gen-winres`
+  writes AMD64 COFF only, and until the generator supports that arch, `verify-dist` fails on the new exe.
+
 ## 3. `uname` → archive mapping (`install.sh`)
 
 The `mothdex` binary is static, so only the **kernel** architecture matters, and `uname -m` reports exactly that (the `mothdex-gui` archive uses the same mapping; its loader and SDL2 are checked by the installer's probe): a 32-bit

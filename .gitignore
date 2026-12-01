@@ -8,6 +8,8 @@ dist-installers/
 /mothdex
 /mothdex-gui
 *.exe
+# Windows resource object, generated before the release builds (scripts/gen-winres)
+*.syso
 *.test
 *.out
 coverage.*

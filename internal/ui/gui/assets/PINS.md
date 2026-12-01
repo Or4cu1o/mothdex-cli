@@ -68,6 +68,15 @@ the file together; `assets_test.go` fails if they disagree.
 - The GUI draws them as cell rectangles (one cell is `P`), never smoothed. The splash alternates the frames every
   250 ms while it shows; Home and the top bar show the wings-down frame.
 
+## `cmd/mothdex-gui/winres/mothdex.ico`
+
+- Source: the T-83a set (Aquarela, approved by Bússola, 2026-11-22): `mothdex.ico`, unchanged. Four PNG entries, 16, 32, 48 and
+  256 px, each the transparent app icon export of that size.
+- Original project-owned art (D30), shipped under the licence of the repository: no notice in `THIRD_PARTY/`.
+- 2,952 bytes, SHA-256 `bd1490143fb237980f836264eda034972a80d2717ee9893346034bcaaf2a76a1`.
+- It is the icon of `mothdex-gui.exe` in Explorer. It is not embedded by `go:embed`: `scripts/gen-winres` turns it into a
+  Windows resource object before the release builds, and its test checks this pin.
+
 ## `mothdex-icon-256.png`
 
 - Source: the T-83a set (Aquarela, approved by Bússola, 2026-11-22): `mothdex-icon-256.png`, the transparent app icon (not the
