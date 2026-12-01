@@ -298,9 +298,9 @@ type ReloadResult struct {
     startup used, without a second read.
   - `ReloadConfig` validates with the startup `--force` grant. `ConfigGet` and `ConfigList` keep reading with
     `Force` so that a stored `overwrite` can still be shown and repaired.
-- **`ConfigSet` and `ConfigReset` do not reload.** A UI that wants one call uses an additive `ConfigSetAndReload`
-  (or `ConfigResetAndReload`), which returns both results. A successful set followed by a failed reload is reported
-  as exactly that.
+- **`ConfigSet` and `ConfigReset` do not reload**, and there is no combined call. The UI calls `ReloadConfig`
+  after a successful set. A failed reload after a successful set is shown as exactly that: the value is saved, and
+  the reload error is shown with it. The one-shot CLI never reloads.
 
 **Key classes** (one table in `internal/config` next to the specs; every key has exactly one class):
 
