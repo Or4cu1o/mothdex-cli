@@ -368,7 +368,7 @@ confirms each one on a named system and device:
 | B18 | On an exFAT SD1 a new file gets the exec bit, and `chmod 0755` succeeds or fails (T-136 B-M1) | muOS | `mount` options, `stat -c %a`, `chmod` result |
 | B19 | `ID=muos` is in `/etc/os-release` from the first boot, and since which release (T-136 B-M2) | muOS | `cat /etc/os-release` right after boot; record the release |
 | B20 | `ROMS/Ports/Mothdex.sh` appears under Explore → Ports and starts the GUI with the SDL environment that muOS sets up (T-136 B-M3) | muOS | launch twice; diagnostics line |
-| B21 | No stray `/mnt/sdcard/ROMS` on the root fs without SD2 (T-136 B-M4) | muOS | `findmnt /mnt/sdcard` with SD2 removed |
+| B21 | No stray `/mnt/sdcard/ROMS` on the root fs without SD2 (T-136 B-M4). Also: when `/mnt/sdcard/ROMS` exists but is not writable (read-only card), both the installer and the CLI pick it, then fall back to `generic` without trying `/mnt/mmc/ROMS` (R-182 S3). The beta report decides whether to skip an unwritable SD2 | muOS | `findmnt /mnt/sdcard` with SD2 removed; a read-only SD2 |
 | B22 | libc, loader path and SDL2 version of the rootfs (T-136 B-M5) | muOS | `ls /lib/ld-*`, `--probe` |
 | B23 | A new download shows without leaving the folder (T-136 B-M6) | muOS | download with the folder open |
 | B24 | `/mnt/mmc/MUOS/application/Mothdex` survives a `.muxupd` update (T-136 B-M7) | muOS | sentinel file across an update |

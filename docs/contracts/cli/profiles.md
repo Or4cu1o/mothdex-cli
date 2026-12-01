@@ -67,7 +67,8 @@ probes in order, then the matching `any` probe):
 | `config` | the configured path if it is a directory, otherwise its directory |
 | `os_release` | none |
 
-`${MATCH}` is valid only in paths used **after** detection (`roms.root`, `bin_dir.path`, `launcher.dir`), never inside
+`${MATCH}` is valid only in paths used **after** detection (`roms.root`, `bin_dir.path`, `launcher.dir`,
+`roms.scanned_roots`), never inside
 a probe. The loader rejects a profile that uses `${MATCH}` when none of its probes can yield a path. At runtime an
 empty `${MATCH}` makes the root unresolvable, so detection falls back to `generic` (§1).
 
@@ -207,7 +208,9 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
        - it contains an octal escape (`\0NN`), which the installer does not unescape;
        - it names a source other than the two fixed ones.
     7. `/storage/roms/ports` is not itself a mount point: its device (`stat -c %d`) equals that of `/storage/roms`,
-       or of the known source it resolves to, and mountinfo has no entry for it (T-138c).
+       or of the known source it resolves to, and mountinfo has no entry for it (T-138c). *Implementation (R-182,
+       accepted):* `install.sh` compares only with `/storage/roms`, which is stricter. For a bind it is the source's
+       device, and an overlay reports its own device for directories.
 
     **Write procedure** (no step touches the target by path after the rename):
     - **Unpredictable temp name (T-138c):** `.Mothdex.sh.` plus at least 10 characters `[a-z0-9]` read from
@@ -219,6 +222,9 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     - No `chmod`: `runemu.sh` runs `bash <file>` and sets `+x` itself (T-136 R19).
     - Rename with no-target-directory semantics: `mv -T -f "$tmp" "$dir/Mothdex.sh"`. The installer checks once, in its
       own private temp dir, that `mv -T` works. When it does not, the launcher is skipped with a warning.
+      *Implementation (R-182, accepted):* when a link to a folder is raced onto `Mothdex.sh`, busybox `mv -T` fails,
+      so no launcher is written and nothing is moved; GNU `mv -T` replaces the link. A temp name that already exists,
+      of any type, also skips the launcher before the write.
     - After the rename, Mothdex never reads, chmods or checks the file. On any failure it removes the temp name with
       `rm -f` (unlink never follows a symlink).
 
@@ -229,6 +235,12 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     that fails the check is left alone. Removal is `rm -f` by name. Residual (accepted, T-138c): a FIFO swapped in
     between the regular-file check and the marker read can hang the installer. Only someone who can already replace
     the launcher can do this, so it is a denial of service and nothing more.
+  - **muOS cards (R-182, accepted).** Install and `--uninstall` look for a marked launcher in the `Ports` folder of
+    **both** cards (`/mnt/sdcard/ROMS/Ports`, `/mnt/mmc/ROMS/Ports`), so a card added or removed after the install
+    does not leave a stale launcher. These are constant paths, and only removal happens there, under the marker check
+    above.
+  - **Install state (R-182, accepted).** A launcher written in the same run is recorded in the install state without
+    reading it again, on every profile, so no step reads the file by path after the rename.
   - **Warning (T-138b).** Like the FAT exception, the named exception prints: "Any process, or a network share client,
     that can write /storage/roms/ports can replace Mothdex.sh, which EmulationStation runs as root."
   - **Residual risk (accepted, T-138a, T-138b):** a local process or a writable network share can replace
