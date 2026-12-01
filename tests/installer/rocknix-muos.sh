@@ -397,6 +397,7 @@ done
 
 # The NTFS family holds links, so on these two systems it gets no FAT exception: a launcher written by path under the
 # PID name would follow a planted link. The link is planted under the installer's own PID (exec keeps it).
+# shellcheck disable=SC2034  # RC is read by rc_is (cases.sh)
 planted_pid_inst() { # folder of the launcher
   # shellcheck disable=SC2016  # expanded by the inner shell
   sh -c 'ln -s /tmp/ports-victim "$1/.Mothdex.sh.$$"; exec sh "$2" --version v1.3.0' sh "$1" "$REPO/install.sh" >"$OUT" 2>&1
