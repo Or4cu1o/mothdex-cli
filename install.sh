@@ -785,6 +785,18 @@ publish_in_bin() { # staged, final
   if [ "$BIN_EXC" -eq 1 ]; then mv -T -f "$1" "$2"; else mv -f "$1" "$2"; fi
 }
 
+# In a folder trusted only by an exception mv -T never moves into a folder holding a final name, so such a folder is
+# reported before anything is downloaded or written, rather than leaving half an install.
+refuse_folders_at_final_names() {
+  names=mothdex
+  if [ "$GUI_OPT" != 0 ]; then names="mothdex mothdex-gui"; fi
+  for name in $names; do
+    if [ -d "$BIN_DIR/$name" ] && [ ! -L "$BIN_DIR/$name" ]; then
+      die "$BIN_DIR/$name is a folder: nothing was installed; remove or rename it, or pass --bin-dir"
+    fi
+  done
+}
+
 install_binary() {
   stage_executable "$TMP/x/mothdex" .mothdex.new
   NEWFILE=$STAGE
@@ -1715,6 +1727,8 @@ if ! bin_dir_usable "$BIN_DIR"; then
   BIN_DIR=$fallback
   bin_dir_usable "$BIN_DIR" || die "cannot install into $BIN_DIR either; pass --bin-dir"
 fi
+
+if [ "$BIN_EXC" -eq 1 ]; then refuse_folders_at_final_names; fi
 
 download_and_verify
 

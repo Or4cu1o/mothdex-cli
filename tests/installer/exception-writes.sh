@@ -284,6 +284,30 @@ check "no launcher without the exec bit" absent /mnt/mmc/ROMS/Ports/Mothdex.sh
 check "warned" out_has "cannot be made executable"
 check "no temporary file" no_temp /mnt/mmc/ROMS/Ports
 
+# A folder holding a final name is refused before anything is written, so nothing is half installed.
+for name in mothdex mothdex-gui; do
+  reset_share "batocera-folder-named-$name"
+  fs_batocera
+  share $BATO_BIN "$BATO_BIN/$name"
+  FAKE_FSTYPE=exfat
+  export FAKE_FSTYPE
+  inst --version v1.3.0
+  check "refused" rc_not0
+  check "says why" out_has "$BATO_BIN/$name is a folder"
+  check "nothing else written" text_is "$(ls -A $BATO_BIN)" "$name"
+  check "the folder is left empty" test -z "$(ls -A "$BATO_BIN/$name")"
+  check "no launcher" absent $BATO_PORTS/Mothdex.sh
+  check "nothing downloaded" no_downloads
+done
+reset_share batocera-folder-named-gui-without-gui
+fs_batocera
+share $BATO_BIN $BATO_BIN/mothdex-gui
+FAKE_FSTYPE=exfat
+export FAKE_FSTYPE
+inst --no-gui --version v1.3.0
+check "--no-gui does not need that name" rc_is 0
+check "CLI installed" cli_executable
+
 # muOS: a Ports folder that is a link is not searched for old launchers.
 reset_share muos-linked-ports-folder
 fs_muos mmc sdcard
