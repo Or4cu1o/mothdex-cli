@@ -60,12 +60,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 
 func deps(stdin io.Reader, stdout, stderr io.Writer, logs *mlog.Session) cli.Deps {
 	return cli.Deps{
-		ProgramName: os.Args[0],
-		Open:        opener(logs),
-		CleanupOld:  func() { cleanupOld(logs) },
-		Translator:  embeddedTranslator,
-		Version:     buildinfo.Get,
-		Logs:        logs,
+		ProgramName:     os.Args[0],
+		HandleEventPipe: notifyBrokenPipe,
+		Open:            opener(logs),
+		CleanupOld:      func() { cleanupOld(logs) },
+		Translator:      embeddedTranslator,
+		Version:         buildinfo.Get,
+		Logs:            logs,
 		Diagnostics: func(g cli.Globals) (mlog.BundleOptions, error) {
 			return compose.Diagnostics(logs, g.Config, g.Profile, g.Lang)
 		},

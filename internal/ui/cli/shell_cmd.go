@@ -27,7 +27,7 @@ func (r *runtime) isTTY(stream any) bool { return r.d.IsTerminal != nil && r.d.I
 
 // shellOnBareRoot is true for `mothdex` with no arguments on a terminal: it starts the Shell.
 func (r *runtime) shellOnBareRoot() bool {
-	return r.run == nil && r.d.Shell != nil && !r.g.JSON && r.isTTY(r.d.Stdin) && r.isTTY(r.d.Stdout)
+	return r.run == nil && r.d.Shell != nil && !r.g.JSON && !r.g.Events && r.isTTY(r.d.Stdin) && r.isTTY(r.d.Stdout)
 }
 
 func (r *runtime) shellCmd() *cobra.Command {

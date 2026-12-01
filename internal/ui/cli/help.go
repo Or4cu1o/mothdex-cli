@@ -56,7 +56,14 @@ func (r *runtime) configureHelp(root *cobra.Command) {
 	walkCommands(root, func(c *cobra.Command) {
 		c.InitDefaultHelpFlag()
 	})
-	root.SetHelpFunc(func(c *cobra.Command, _ []string) { r.printHelp(c) })
+	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
+		if r.g.Events {
+			r.cmd = commandName(c)
+			r.eventHelpError = usageErr(r.cmd, "--events is only supported by search and download runs")
+			return
+		}
+		r.printHelp(c)
+	})
 	root.SetUsageFunc(func(c *cobra.Command) error { r.printHelp(c); return nil })
 }
 

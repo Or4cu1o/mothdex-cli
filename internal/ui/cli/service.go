@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/Or4cu1o/mothdex-cli/internal/app"
 	"github.com/Or4cu1o/mothdex-cli/internal/buildinfo"
@@ -50,15 +51,15 @@ var _ Service = (*app.Service)(nil)
 
 // Globals are the flags every command accepts.
 type Globals struct {
-	JSON, Quiet, NoColor, Verbose, Version bool
-	Lang, Config, Profile                  string
-	Refresh                                bool
-	Force, AllowExecutable                 bool
-	Jobs                                   int
-	Output                                 string // -o on download and boxart
-	Command                                string // top-level command being run
-	Downloads                              bool   // the command needs the Downloads capability
-	Shell                                  bool   // an interactive UI (Shell or TUI) opens the service (ui.md section 2.1)
+	JSON, Events, Quiet, NoColor, Verbose, Version bool
+	Lang, Config, Profile                          string
+	Refresh                                        bool
+	Force, AllowExecutable                         bool
+	Jobs                                           int
+	Output                                         string // -o on download and boxart
+	Command                                        string // top-level command being run
+	Downloads                                      bool   // the command needs the Downloads capability
+	Shell                                          bool   // an interactive UI (Shell or TUI) opens the service (ui.md section 2.1)
 }
 
 // Session is what Open returns: the service plus the settings the commands read.
@@ -92,6 +93,9 @@ type Deps struct {
 	CleanupOld func()
 	// ProgramName is the invoked name; empty uses os.Args[0].
 	ProgramName string
+	// HandleEventPipe makes broken event-output writes return an error instead of exiting via SIGPIPE.
+	// The returned function restores normal handling after this command; nil needs no setup.
+	HandleEventPipe func() func()
 
 	// HelpTopics extends help without coupling commands to another interface.
 	HelpTopics []HelpTopic
@@ -104,6 +108,8 @@ type Deps struct {
 	// Translator returns an en_us-capable translator for errors that happen before Open.
 	Translator func(lang string) *i18n.Translator
 	Version    func() buildinfo.Info
+	// Now supplies timestamps for machine output; nil uses time.Now.
+	Now func() time.Time
 	// Logs is the log of the process; nil gives refs without writing them.
 	Logs *mlog.Session
 	// Diagnostics opens the log files without opening the service and returns what a bundle needs,

@@ -460,6 +460,7 @@ ui:
       config: 'arquivo de configuração'
       force: 'pule confirmações; permita sobrescrever arquivos'
       help: 'mostre a ajuda deste comando'
+      events: 'envie eventos NDJSON de search e download (sem interação; não combina com --json)'
       json: 'imprima um documento JSON na saída padrão'
       lang: 'idioma da interface, por exemplo pt_br'
       no_color: 'desative as cores'

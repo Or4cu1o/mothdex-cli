@@ -47,22 +47,24 @@ const ConsentAny = proxy.ConsentAny
 
 // JobSnapshot is the state of a job at one moment.
 type JobSnapshot struct {
-	ID        JobID
-	Slug      string
-	Title     string
-	Platform  string
-	LinkIndex int
-	State     State
-	Attempt   int
-	Bytes     int64
-	Expected  int64 // the Content-Length once the headers are in, else the catalog size
-	RateBps   int64
-	Name      string // sanitized file name, once known
-	Path      string // final absolute path of a finished job
-	SHA256    string
-	Err       *Error
-	Started   time.Time
-	Finished  time.Time
+	ID          JobID
+	Slug        string
+	Title       string
+	Platform    string
+	LinkIndex   int
+	State       State
+	Attempt     int
+	Bytes       int64
+	Expected    int64 // the Content-Length once the headers are in, else the catalog size
+	RateBps     int64
+	Name        string // sanitized file name, once known
+	PlannedName string // sanitized catalog name before collision handling
+	RetryCause  *Error // current retry_wait cause; Err remains terminal-only
+	Path        string // final absolute path of a finished job
+	SHA256      string
+	Err         *Error
+	Started     time.Time
+	Finished    time.Time
 	// CatalogSize is link.size, a rough estimate; SizeDrift reports that the real size (Expected) is beyond
 	// 1.5x or below 0.5x of it (downloader.md 3.2 step 7): the UI words the warning in its own language.
 	CatalogSize int64
@@ -449,7 +451,9 @@ func (d *downloads) register(id JobID, p plan) {
 	defer d.mu.Unlock()
 	p.meta.started = time.Now()
 	d.meta[id] = p.meta
-	d.jobs[id] = &JobSnapshot{ID: id, Slug: p.entry.Slug, Title: p.entry.Title, Platform: p.entry.Platform, LinkIndex: p.meta.linkIndex, State: StateQueued, Expected: p.meta.expected, Started: p.meta.started}
+	// This is a display projection; preflight still owns acceptance of the file type.
+	plannedName, _ := proxy.Sanitize(p.job.Link.Filename, proxy.WithFallback(p.job.Slug, p.job.Link.Format, string(id)), proxy.AllowExecutable())
+	d.jobs[id] = &JobSnapshot{PlannedName: plannedName, CatalogSize: p.meta.expected, ID: id, Slug: p.entry.Slug, Title: p.entry.Title, Platform: p.entry.Platform, LinkIndex: p.meta.linkIndex, State: StateQueued, Expected: p.meta.expected, Started: p.meta.started}
 	d.active++
 }
 
@@ -486,6 +490,13 @@ func (d *downloads) onEvent(e proxy.Event) {
 		return
 	}
 	j.State, j.Attempt, j.Bytes, j.RateBps = e.State, e.Attempt, e.Bytes, e.RateBps
+	j.RetryCause = nil
+	if e.State == StateRetryWait && e.Err != nil {
+		var cause *Error
+		if errors.As(wrap(e.Err), &cause) {
+			j.RetryCause = cause
+		}
+	}
 	if e.Expected > 0 {
 		j.Expected = e.Expected
 	}
@@ -506,6 +517,7 @@ func (d *downloads) collect(id JobID, results <-chan proxy.Result) {
 				j.Err = d.withJobArgs(ae, d.meta[id], res)
 			}
 		}
+		j.RetryCause = nil
 		j.CatalogSize = d.meta[id].expected
 		j.SizeDrift = res.SizeDrift
 		if res.State == proxy.StateDone {

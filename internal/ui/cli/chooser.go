@@ -70,7 +70,7 @@ func downloadable(choices []app.LinkChoice) int {
 // chooserApplies says whether `download` asks which link to use: inside an interactive Shell, for
 // one entry, when the user gave no --link or preference and the output is for a person.
 func (r *runtime) chooserApplies(f downloadFlags, pref app.Preference, entries int) bool {
-	return r.run != nil && r.run.interactive && !r.g.JSON && !r.g.Quiet &&
+	return r.run != nil && r.run.interactive && !r.g.JSON && !r.g.Events && !r.g.Quiet &&
 		entries == 1 && f.search == "" && f.link == 0 && !preferActive(pref)
 }
 

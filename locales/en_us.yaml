@@ -461,6 +461,7 @@ ui:
       config: 'configuration file'
       force: 'skip prompts; allow overwriting files'
       help: 'show help for this command'
+      events: 'stream NDJSON events for search and download (non-interactive; not with --json)'
       json: 'print one JSON document on stdout'
       lang: 'interface language, for example pt_br'
       no_color: 'turn colors off'

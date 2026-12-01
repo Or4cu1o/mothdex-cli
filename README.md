@@ -23,6 +23,9 @@ Command-line client for the [Mothdex](https://api.mothdex.net) API.
 - Per-system profiles (Batocera, Recalbox, EmuELEC, Lakka, RetroBat, EmuDeck, RetroDECK, generic)
 - Localization (`en_us`, `pt_br`, `es_es`, `ru_ru`, `hi_in`, `ja_jp`, `zh_cn`)
 - Localized CLI usage details, stable `--json` output with readable English errors, and documented exit codes
+- `search --events` and `download --events` stream NDJSON events for scripts; each line is flushed immediately.
+  This mode is non-interactive, supports `-q` and search exports, and cannot be combined with `--json`.
+  See [the event contract](docs/contracts/cli/ndjson-events.md) for schema version 1 and ordering.
 - API errors include HTTP status or a safe redirect hostname; redirect messages omit configured API hosts and related domains
 - Release binaries for Linux, Windows and macOS with checksums, SBOMs and signatures
 
