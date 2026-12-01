@@ -42,7 +42,7 @@ type Fake struct {
 	Regions_   []mothdex.Region            // what Regions returns
 	LinkList   map[string][]app.LinkChoice // by slug; a slug with none gets one default link
 	Records    []app.HistoryRecord
-	Covers     map[string]bool // slugs that have a cover (a generated PNG); others answer not_found
+	Covers     map[string]bool // slugs that have a cover (a generated PNG); the others have none
 	CoverBlock chan struct{}   // when set, Cover waits on it (or its context)
 	CoverErr   error           // when set, Cover fails with it
 	// SearchBlock holds every Search until it is closed or the call is canceled; SearchEntered gets a value as
@@ -343,7 +343,8 @@ func (f *Fake) Links(_ context.Context, ref app.Ref, _ app.LinkSelector) ([]app.
 	return nil, &app.Error{Code: app.CodeNotFound, Message: "no such entry"}
 }
 
-// Cover serves a generated PNG for the slugs in Covers and answers not_found for the others.
+// Cover serves a generated PNG for the slugs in Covers. The others have none, which the service says with a nil
+// reader and no error.
 func (f *Fake) Cover(ctx context.Context, ref app.Ref) (io.ReadCloser, string, error) {
 	f.record("cover:%s", ref.Slug)
 	if f.CoverBlock != nil {
@@ -357,7 +358,7 @@ func (f *Fake) Cover(ctx context.Context, ref app.Ref) (io.ReadCloser, string, e
 		return nil, "", f.CoverErr
 	}
 	if !f.Covers[ref.Slug] {
-		return nil, "", &app.Error{Code: app.CodeNotFound, Message: "no cover"}
+		return nil, "", nil
 	}
 	return io.NopCloser(bytes.NewReader(PNG(120, 160, color.RGBA{R: 200, G: 80, B: 40, A: 255}))), "image/png", nil
 }
