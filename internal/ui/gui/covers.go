@@ -92,6 +92,9 @@ func fetchCoverCmd(svc Service, slug string) Cmd {
 		if err != nil {
 			return coverMsg{slug: slug, err: err}
 		}
+		if r == nil { // no cover: the entry has none, or the fetch was refused or failed, which the service does not retry
+			return coverMsg{slug: slug, err: &app.Error{Code: app.CodeNotFound, Message: "the entry has no cover"}}
+		}
 		defer func() { _ = r.Close() }()
 		img, err := app.DecodeCover(io.LimitReader(r, 8<<20), contentType, coverSide)
 		if err != nil {
