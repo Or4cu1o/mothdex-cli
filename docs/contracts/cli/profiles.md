@@ -252,6 +252,16 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     mask), or the card is mounted `noexec` (T-138b), it removes the file and skips the launcher with a warning. After
     writing a muOS launcher, a marked regular launcher on the other card is removed (T-138b).
 
+**Writes under an exception (T-140).** When `bin_dir` or the launcher dir is trusted only by an exception above,
+`install.sh` writes into it only this way: a random temporary name (the rules of the write procedure above), one write
+under `set -C` (a new folder is made with `mkdir`), `chmod` only where the file must run and only on a regular file not
+yet renamed, `mv -T -f` proven first in a private folder, and no write, `chmod` or check by path after the rename. The
+binaries, the exec-bit probe, the licence notices, the install state and the launcher all follow it; Batocera and
+ROCKNIX launchers are not chmodded (both run them with bash). Without a working `mv -T` or a random source, the folder
+is refused with that reason (the launcher is skipped). A folder is never created through a symbolic link held by a
+world-writable folder of a FAT or NTFS filesystem. Folders that pass the normal rule are written as before. The
+warning of the exception still applies: whoever can write the folder can replace what is in it.
+
 ## 5. Folder map (Mothdex id → frontend folder)
 
 The maps live in `profiles/*.yaml` (data). Source: [T15b research](../../research/T15b-platform-folders.md) (Sonda,

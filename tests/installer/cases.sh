@@ -490,7 +490,9 @@ FAKE_FSTYPE=exfat inst --version v1.3.0
 check "exFAT bin_dir as root on batocera installs" rc_is 0
 check "binary installed" test -x /userdata/system/bin/mothdex
 check "warns about missing file permissions" out_has "has no file permissions"
-check "launcher dir covered by the same rule" test -x /userdata/roms/ports/Mothdex.sh
+check "launcher dir covered by the same rule" test -f /userdata/roms/ports/Mothdex.sh
+# Batocera runs a Port with bash, so a launcher in a folder others can write is not chmodded (umask mode)
+check "and the launcher is not chmodded there" mode_is /userdata/roms/ports/Mothdex.sh 644
 for fst in vfat msdos ntfs ntfs3 fuseblk; do
   reset "fat-$fst"
   fs_batocera
@@ -1707,6 +1709,7 @@ rm -rf /tmp/stamped /tmp/stamped-bad /tmp/stamp-src
 INST_LAUNCHER=1
 
 . "$REPO/tests/installer/rocknix-muos.sh"
+. "$REPO/tests/installer/exception-writes.sh"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

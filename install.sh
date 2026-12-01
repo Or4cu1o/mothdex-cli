@@ -42,7 +42,8 @@ ROCKNIX_ROMS=/storage/roms
 ROCKNIX_PORTS=/storage/roms/ports
 ROCKNIX_INTERNAL=/storage/games-internal/roms
 ROCKNIX_EXTERNAL=/storage/games-external/roms
-SUFFIX_LEN=16 # random part of the temporary launcher name on that path
+SUFFIX_LEN=16 # random part of a temporary name in a folder trusted only by an exception
+SHARE_TYPES="exfat vfat msdos ntfs ntfs3 fuseblk" # filesystems without Unix permission bits
 LICENSES_NAME="mothdex-licenses"
 # A THIRD_PARTY member must have a plain name (IC-4) and be one of the notices this installer ships; only those names are
 # ever removed from mothdex-licenses/ (IC-5), so a file of the user's in that folder is never deleted.
@@ -84,7 +85,7 @@ NEWGUI=""
 NEWLIC=""
 NEWSTATE=""
 NEWRC=""
-NEWPORT=""
+NEWSTAGE=""
 # shellcheck disable=SC2317,SC2329  # runs from the EXIT trap
 cleanup() {
   if [ -n "$NEWFILE" ]; then rm -f "$NEWFILE"; fi
@@ -92,7 +93,7 @@ cleanup() {
   if [ -n "$NEWLIC" ]; then remove_licenses "$NEWLIC" quiet; fi
   if [ -n "$NEWSTATE" ]; then rm -f "$NEWSTATE"; fi
   if [ -n "$NEWRC" ]; then rm -f "$NEWRC"; fi
-  if [ -n "$NEWPORT" ]; then rm -f "$NEWPORT" 2>/dev/null || :; fi
+  if [ -n "$NEWSTAGE" ]; then rm -f "$NEWSTAGE" 2>/dev/null || :; fi
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
     rm -rf "$TMP"
   fi
@@ -318,7 +319,7 @@ fat_fs() {
 # the NTFS family holds links, which a write by path would follow.
 fat_exception_ok() {
   [ "$(id -u)" -eq 0 ] || return 1
-  types="exfat vfat msdos ntfs ntfs3 fuseblk"
+  types=$SHARE_TYPES
   case $PROFILE in
     batocera) roots=/userdata ;;
     recalbox) roots=/recalbox/share ;;
@@ -347,13 +348,105 @@ fat_exception_ok() {
   fat_fs "$real" "$types"
 }
 
-# dir_safe, or the exception above with a warning.
+# dir_safe, or the exception above with a warning. DIR_BY_EXCEPTION=1 means others can write the folder: everything
+# written into it goes through the procedure of "writes into a folder trusted only by an exception".
+DIR_BY_EXCEPTION=0
 dir_trusted() {
+  DIR_BY_EXCEPTION=0
   dir_safe "$1" && return 0
   fat_exception_ok "$1" || return 1
   fstype=$(stat -f -c %T -- "$1" 2>/dev/null)
   warn "$1 is on $fstype, which has no file permissions; any process or SMB client that can write $1 can replace mothdex"
+  DIR_BY_EXCEPTION=1
   return 0
+}
+
+# True when a component of path $1 is a link held by a folder others can write on a share without permission bits:
+# creating folders along it would follow someone else's link.
+link_in_a_share_on_the_way() {
+  p=$1
+  while [ "$p" != / ]; do
+    parent=$(dirname "$p")
+    if [ -L "$p" ] && [ -n "$(find "$parent/." -maxdepth 0 -perm -0002 2>/dev/null)" ] &&
+      fat_fs "$parent" "$SHARE_TYPES"; then
+      return 0
+    fi
+    p=$parent
+  done
+  return 1
+}
+
+# --- writes into a folder trusted only by an exception -------------------------------------------------------------
+
+# Others can write such a folder, and some of these filesystems hold links and pipes. So: an unpredictable temporary
+# name, one write with noclobber, chmod only where needed and only on a regular file not yet renamed, mv -T, and no
+# write, chmod or check by path after the rename. noclobber only refuses an existing regular file: it is the random
+# name that protects against a planted link or pipe.
+
+ensure_tmp() {
+  [ -n "$TMP" ] || TMP=$(mktemp -d "${TMPDIR:-/tmp}/mothdex-install.XXXXXX") || die "cannot create a temporary directory"
+}
+
+# Sets SUFFIX to SUFFIX_LEN random characters of a-z 0-9, or fails. Never a PID, a time or a counter.
+random_suffix() {
+  SUFFIX=$(head -c 1024 /dev/urandom 2>/dev/null | LC_ALL=C tr -dc 'abcdefghijklmnopqrstuvwxyz0123456789' 2>/dev/null |
+    head -c "$SUFFIX_LEN") || SUFFIX=""
+  if ! valid_suffix "$SUFFIX"; then
+    name=$(mktemp -u "$TMP/XXXXXXXXXXXXXXXX" 2>/dev/null) || return 1
+    SUFFIX=$(printf '%s' "${name##*/}" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')
+  fi
+  valid_suffix "$SUFFIX"
+}
+
+valid_suffix() {
+  case $1 in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789]*) return 1 ;; esac
+  [ "${#1}" -eq "$SUFFIX_LEN" ]
+}
+
+# mv -T (never move into a folder that took the target's name) is proven once in our own temporary folder.
+MV_T=""
+mv_t_works() {
+  if [ -z "$MV_T" ]; then
+    MV_T=no
+    if mkdir "$TMP/mvt" "$TMP/mvt/d" && : >"$TMP/mvt/a" && mv -T -f "$TMP/mvt/a" "$TMP/mvt/b" 2>/dev/null &&
+      [ -f "$TMP/mvt/b" ] && ! mv -T -f "$TMP/mvt/b" "$TMP/mvt/d" 2>/dev/null; then
+      MV_T=yes
+    fi
+  fi
+  [ "$MV_T" = yes ]
+}
+
+# Fails, setting SAFE_WHY, when this system lacks what the procedure needs.
+SAFE_WHY=""
+safe_write_possible() {
+  ensure_tmp
+  mv_t_works || { SAFE_WHY="this system has no working mv -T"; return 1; }
+  random_suffix || { SAFE_WHY="no source of random names"; return 1; }
+}
+
+# stage_write <path prefix> <command...>: writes the command's output into a new file "<prefix>.<random>" and sets
+# STAGE to it. Anything already holding that name, or a write error, fails.
+STAGE=""
+stage_write() {
+  random_suffix || return 1
+  STAGE="$1.$SUFFIX"
+  shift
+  if [ -e "$STAGE" ] || [ -L "$STAGE" ]; then return 1; fi
+  NEWSTAGE=$STAGE
+  if (set -C; "$@" >"$STAGE") 2>/dev/null; then
+    NEWSTAGE=""
+    return 0
+  fi
+  rm -f "$STAGE" 2>/dev/null || :
+  NEWSTAGE=""
+  return 1
+}
+
+# chmod of a staged file, only while it is still the regular file written above. A share may refuse chmod: whether the
+# file can run is proven by running it (bin_dir) or tested before the rename (muOS launcher).
+chmod_staged() { # mode, file
+  [ -f "$2" ] && [ ! -L "$2" ] || return 1
+  chmod "$1" "$2" 2>/dev/null || :
 }
 
 # --- the ROCKNIX named firmware directory (profiles.md section 4) ------------------------------------------------
@@ -429,23 +522,41 @@ named_dir_ok() {
 
 # A bin_dir on NTFS/exFAT or a noexec mount cannot run the binary: prove it with a throwaway script.
 can_exec_in() {
-  probe="$1/.mothdex-exec-test.$$"
-  if ! printf '#!/bin/sh\nexit 0\n' >"$probe" 2>/dev/null; then return 1; fi
-  chmod 0755 "$probe" 2>/dev/null || { rm -f "$probe"; return 1; }
+  if [ "$BIN_EXC" -eq 1 ]; then
+    stage_write "$1/.mothdex-exec-test" exec_test_text || return 1
+    probe=$STAGE
+    NEWFILE=$probe
+    chmod_staged 0755 "$probe" || { rm -f "$probe"; return 1; }
+  else
+    probe="$1/.mothdex-exec-test.$$"
+    if ! exec_test_text 2>/dev/null >"$probe"; then return 1; fi
+    chmod 0755 "$probe" 2>/dev/null || { rm -f "$probe"; return 1; }
+  fi
   if "$probe" >/dev/null 2>&1; then rc=0; else rc=1; fi
   rm -f "$probe"
+  NEWFILE=""
   return $rc
 }
 
-# Returns 0 when dir ($1) is usable as bin_dir, after creating it unless this is a dry run.
+exec_test_text() { printf '#!/bin/sh\nexit 0\n'; }
+
+# Returns 0 when dir ($1) is usable as bin_dir, after creating it unless this is a dry run. BIN_EXC=1 when it is trusted
+# only by an exception.
+BIN_EXC=0
 bin_dir_usable() {
+  BIN_EXC=0
   valid_path "$1" || die "bin_dir '$1' is not allowed: use an absolute path of only A-Z a-z 0-9 _ . / + - (no spaces, no '..')"
   if [ ! -d "$1" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then return 0; fi
+    if link_in_a_share_on_the_way "$1"; then die "refusing bin_dir '$1': a symbolic link on the way is in a folder others can write"; fi
     mkdir -p "$1" || return 1
   fi
   if [ -L "$1" ]; then die "refusing bin_dir '$1': it is a symbolic link"; fi
   dir_trusted "$1" || die "refusing bin_dir '$1': it is world-writable or owned by another user"
+  BIN_EXC=$DIR_BY_EXCEPTION
+  if [ "$BIN_EXC" -eq 1 ] && ! safe_write_possible; then
+    die "refusing bin_dir '$1': others can write it and it cannot be written safely here ($SAFE_WHY); pass --bin-dir"
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then return 0; fi
   can_exec_in "$1"
 }
@@ -554,7 +665,7 @@ listed_count() {
 }
 
 download_and_verify() {
-  TMP=$(mktemp -d "${TMPDIR:-/tmp}/mothdex-install.XXXXXX") || die "cannot create a temporary directory"
+  ensure_tmp
   if [ -z "$VERSION" ]; then
     resolve_latest
   fi
@@ -663,12 +774,29 @@ EOF
 
 # --- install, launcher, uninstall --------------------------------------------------------------------------------
 
+# Stages a copy of file $1 as an executable in bin_dir under prefix $2 and sets STAGE; any failure ends the install.
+stage_executable() {
+  if [ "$BIN_EXC" -eq 1 ]; then
+    { stage_write "$BIN_DIR/$2" cat "$1" && chmod_staged 0755 "$STAGE"; } || die "cannot write safely into $BIN_DIR"
+  else
+    STAGE="$BIN_DIR/$2.$$"
+    NEWSTAGE=$STAGE
+    cp "$1" "$STAGE"
+    chmod 0755 "$STAGE"
+    NEWSTAGE=""
+  fi
+}
+
+# Renames a staged file in bin_dir to its final name.
+publish_in_bin() { # staged, final
+  if [ "$BIN_EXC" -eq 1 ]; then mv -T -f "$1" "$2"; else mv -f "$1" "$2"; fi
+}
+
 install_binary() {
-  new="$BIN_DIR/.mothdex.new.$$"
-  NEWFILE=$new
-  cp "$TMP/x/mothdex" "$new"
-  chmod 0755 "$new"
-  mv -f "$new" "$BIN_DIR/mothdex"
+  stage_executable "$TMP/x/mothdex" .mothdex.new
+  NEWFILE=$STAGE
+  publish_in_bin "$STAGE" "$BIN_DIR/mothdex"
+  NEWFILE=""
 }
 
 GUI_INSTALLED=0
@@ -691,11 +819,9 @@ run_probe() {
 # Stages the GUI binary in bin_dir, probes it and sets GUI_VERDICT: eligible, not-eligible or error.
 GUI_VERDICT=""
 stage_and_probe() {
-  stage="$BIN_DIR/.mothdex-gui.new.$$"
-  NEWGUI=$stage
-  cp "$TMP/g/mothdex-gui" "$stage"
-  chmod 0755 "$stage"
-  run_probe "$stage"
+  stage_executable "$TMP/g/mothdex-gui" .mothdex-gui.new
+  NEWGUI=$STAGE
+  run_probe "$NEWGUI"
   case $PROBE_RC in
     0) GUI_VERDICT=eligible ;;
     8) GUI_VERDICT=not-eligible ;;
@@ -728,7 +854,7 @@ install_gui() {
   stage_and_probe
   case $GUI_VERDICT in
     eligible)
-      mv -f "$NEWGUI" "$BIN_DIR/mothdex-gui"
+      publish_in_bin "$NEWGUI" "$BIN_DIR/mothdex-gui"
       NEWGUI=""
       GUI_INSTALLED=1
       say "Installed $BIN_DIR/mothdex-gui ($PROBE_MSG)"
@@ -789,20 +915,37 @@ install_licenses() {
     warn "kept $dest: it holds files this installer did not write; licence notices not updated"
     return 0
   fi
-  tmpd="$BIN_DIR/.$LICENSES_NAME.new.$$"
+  if [ "$BIN_EXC" -eq 1 ]; then
+    random_suffix || { warn "no source of random names: licence notices not installed"; return 0; }
+    tmpd="$BIN_DIR/.$LICENSES_NAME.new.$SUFFIX"
+  else
+    tmpd="$BIN_DIR/.$LICENSES_NAME.new.$$"
+  fi
   mkdir "$tmpd" || { warn "cannot create $tmpd: licence notices not installed"; return 0; }
   NEWLIC=$tmpd
-  chmod 0755 "$tmpd"
+  # in a folder others can write, nothing is chmodded: the umask already gives 0755 and 0644
+  [ "$BIN_EXC" -eq 1 ] || chmod 0755 "$tmpd"
   for base in $GUI_NOTICES; do
-    cp "$TMP/g/THIRD_PARTY/$base" "$tmpd/$base"
-    chmod 0644 "$tmpd/$base"
+    if [ "$BIN_EXC" -eq 1 ]; then
+      if [ -L "$tmpd" ] || ! (set -C; cat "$TMP/g/THIRD_PARTY/$base" >"$tmpd/$base") 2>/dev/null; then
+        warn "cannot write $tmpd/$base: licence notices not installed"
+        return 0
+      fi
+    else
+      cp "$TMP/g/THIRD_PARTY/$base" "$tmpd/$base"
+      chmod 0644 "$tmpd/$base"
+    fi
   done
   if [ -d "$dest" ]; then remove_licenses "$dest" quiet; fi
   if [ -e "$dest" ]; then
     warn "kept $dest: it holds files this installer did not write; licence notices not updated"
     return 0
   fi
-  mv "$tmpd" "$dest"
+  if [ "$BIN_EXC" -eq 1 ]; then
+    mv -T -f "$tmpd" "$dest" || { warn "cannot rename $tmpd: licence notices not installed"; return 0; }
+  else
+    mv "$tmpd" "$dest"
+  fi
   NEWLIC=""
 }
 
@@ -852,13 +995,16 @@ remove_launcher() {
 }
 
 # The folders a launcher of this profile may be in: on muOS a card may have been added or removed since it was written.
+# A Ports folder of muOS that is a link is left alone.
 launcher_dirs() {
-  [ -n "$LAUNCHER_DIR" ] && printf '%s\n' "$LAUNCHER_DIR"
-  if [ "$PROFILE" = muos ]; then
-    for d in /mnt/sdcard/ROMS/[Pp][Oo][Rr][Tt][Ss] /mnt/mmc/ROMS/[Pp][Oo][Rr][Tt][Ss]; do
-      if [ -d "$d" ] && [ "$d" != "$LAUNCHER_DIR" ]; then printf '%s\n' "$d"; fi
-    done
+  if [ "$PROFILE" != muos ]; then
+    if [ -n "$LAUNCHER_DIR" ]; then printf '%s\n' "$LAUNCHER_DIR"; fi
+    return 0
   fi
+  if [ -n "$LAUNCHER_DIR" ] && [ ! -L "$LAUNCHER_DIR" ]; then printf '%s\n' "$LAUNCHER_DIR"; fi
+  for d in /mnt/sdcard/ROMS/[Pp][Oo][Rr][Tt][Ss] /mnt/mmc/ROMS/[Pp][Oo][Rr][Tt][Ss]; do
+    if [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$LAUNCHER_DIR" ]; then printf '%s\n' "$d"; fi
+  done
 }
 
 remove_launcher_in() { # folder, why
@@ -891,35 +1037,90 @@ install_launcher() {
     fi
   fi
   if [ ! -d "$LAUNCHER_DIR" ]; then
+    if link_in_a_share_on_the_way "$LAUNCHER_DIR"; then
+      warn "a symbolic link on the way to $LAUNCHER_DIR is in a folder others can write: launcher skipped"
+      return 0
+    fi
     mkdir -p "$LAUNCHER_DIR" || { warn "cannot create $LAUNCHER_DIR: launcher skipped"; return 0; }
   fi
+  named=0
   if ! dir_trusted "$LAUNCHER_DIR"; then
-    if named_dir_ok "$LAUNCHER_DIR"; then
-      write_named_launcher "$target"
-    else
+    if ! named_dir_ok "$LAUNCHER_DIR"; then
       warn "$LAUNCHER_DIR is world-writable or owned by another user: launcher skipped (chmod 755 it to enable)"
+      return 0
     fi
-    return 0
+    named=1
   fi
+  if [ "$named" -eq 1 ] || [ "$DIR_BY_EXCEPTION" -eq 1 ]; then
+    write_safe_launcher "$target" || return 0
+    if [ "$named" -eq 1 ]; then
+      warn "Any process, or a network share client, that can write $ROCKNIX_PORTS can replace $LAUNCHER_NAME, which EmulationStation runs as root."
+    fi
+  else
+    write_plain_launcher "$target" || return 0
+  fi
+  launcher_done "$target"
+  if [ "$PROFILE" = muos ]; then remove_other_card_launchers; fi
+}
+
+launcher_text() { printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BIN_DIR"; }
+
+launcher_done() {
+  LAUNCHER_WRITTEN=1
+  say "Launcher: $1 (opt out with --no-launcher; --uninstall removes it)"
+}
+
+not_executable() { warn "$1 cannot be made executable on this card: launcher skipped"; }
+
+# Into a folder only its owner and root can write. Fails, after saying why, when no launcher was left there.
+write_plain_launcher() { # target
   tmpl="$LAUNCHER_DIR/.$LAUNCHER_NAME.$$"
   launcher_text >"$tmpl" || {
     rm -f "$tmpl"
     warn "cannot write the launcher: skipped"
-    return 0
+    return 1
   }
   case $PROFILE in
     rocknix | muos) chmod 0755 "$tmpl" 2>/dev/null || : ;; # a card without permission bits may refuse chmod
     *) chmod 0755 "$tmpl" ;;
   esac
-  mv -f "$tmpl" "$target"
+  mv -f "$tmpl" "$1"
   # muOS runs the file directly: where the mount does not give it the exec bit, a launcher would only be a dead entry
-  if [ "$PROFILE" = muos ] && { [ ! -x "$target" ] || on_noexec_mount "$LAUNCHER_DIR"; }; then
-    rm -f "$target"
-    warn "$target cannot be made executable on this card: launcher skipped"
-    return 0
+  if [ "$PROFILE" = muos ] && { [ ! -x "$1" ] || on_noexec_mount "$LAUNCHER_DIR"; }; then
+    rm -f "$1"
+    not_executable "$1"
+    return 1
   fi
-  launcher_done "$target"
-  if [ "$PROFILE" = muos ]; then remove_other_card_launchers; fi
+}
+
+# Into a folder trusted only by an exception, or the ROCKNIX ports folder. Batocera and ROCKNIX run the file with bash,
+# so it is not chmodded; muOS runs it directly, so it is, and is tested before the rename.
+write_safe_launcher() { # target
+  if ! safe_write_possible; then
+    warn "$SAFE_WHY: launcher skipped"
+    return 1
+  fi
+  if ! stage_write "$LAUNCHER_DIR/.$LAUNCHER_NAME" launcher_text; then
+    warn "cannot write the launcher: skipped"
+    return 1
+  fi
+  NEWSTAGE=$STAGE
+  if [ "$PROFILE" = muos ]; then
+    if ! chmod_staged 0755 "$STAGE" || [ ! -x "$STAGE" ] || on_noexec_mount "$LAUNCHER_DIR"; then
+      rm -f "$STAGE"
+      NEWSTAGE=""
+      remove_launcher_in "$LAUNCHER_DIR" "it cannot run on this card"
+      not_executable "$1"
+      return 1
+    fi
+  fi
+  if ! mv -T -f "$STAGE" "$1" 2>/dev/null; then
+    rm -f "$STAGE" 2>/dev/null || :
+    NEWSTAGE=""
+    warn "cannot write the launcher: skipped"
+    return 1
+  fi
+  NEWSTAGE=""
 }
 
 # True when the mount holding folder $1 has the noexec option (root's -x test reads only the mode bits on busybox). An
@@ -946,57 +1147,6 @@ launcher_text() { printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BI
 launcher_done() {
   LAUNCHER_WRITTEN=1
   say "Launcher: $1 (opt out with --no-launcher; --uninstall removes it)"
-}
-
-# Sets SUFFIX to SUFFIX_LEN random characters of a-z 0-9, or fails. Never a PID, a time or a counter.
-random_suffix() {
-  SUFFIX=$(head -c 1024 /dev/urandom 2>/dev/null | LC_ALL=C tr -dc 'abcdefghijklmnopqrstuvwxyz0123456789' 2>/dev/null |
-    head -c "$SUFFIX_LEN") || SUFFIX=""
-  if ! valid_suffix "$SUFFIX"; then
-    name=$(mktemp -u "$TMP/XXXXXXXXXXXXXXXX" 2>/dev/null) || return 1
-    SUFFIX=$(printf '%s' "${name##*/}" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')
-  fi
-  valid_suffix "$SUFFIX"
-}
-
-valid_suffix() {
-  case $1 in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789]*) return 1 ;; esac
-  [ "${#1}" -eq "$SUFFIX_LEN" ]
-}
-
-# mv -T (never move into a folder that took the target's name) is proven in our own temporary folder first.
-mv_t_works() {
-  mkdir "$TMP/mvt" "$TMP/mvt/d" && : >"$TMP/mvt/a" && mv -T -f "$TMP/mvt/a" "$TMP/mvt/b" 2>/dev/null &&
-    [ -f "$TMP/mvt/b" ] && ! mv -T -f "$TMP/mvt/b" "$TMP/mvt/d" 2>/dev/null
-}
-
-# The write into a folder anyone can write (profiles.md section 4, write procedure): an unpredictable name, one write
-# with noclobber, no chmod (ROCKNIX runs the file with bash), mv -T, and nothing by path after the rename. noclobber
-# only refuses an existing regular file, so it is the random name that protects against a planted link or pipe.
-write_named_launcher() { # target
-  if ! mv_t_works; then
-    warn "this system has no working mv -T: launcher skipped"
-    return 0
-  fi
-  if ! random_suffix; then
-    warn "no source of random names: launcher skipped"
-    return 0
-  fi
-  tmpl="$ROCKNIX_PORTS/.$LAUNCHER_NAME.$SUFFIX"
-  if [ -e "$tmpl" ] || [ -L "$tmpl" ]; then
-    warn "cannot write the launcher: skipped"
-    return 0
-  fi
-  NEWPORT=$tmpl
-  if (set -C; launcher_text >"$tmpl") 2>/dev/null && mv -T -f "$tmpl" "$1" 2>/dev/null; then
-    NEWPORT=""
-    warn "Any process, or a network share client, that can write $ROCKNIX_PORTS can replace $LAUNCHER_NAME, which EmulationStation runs as root."
-    launcher_done "$1"
-  else
-    rm -f "$tmpl" 2>/dev/null || :
-    NEWPORT=""
-    warn "cannot write the launcher: skipped"
-  fi
 }
 
 # IC-11 (TH-22): ask the frontend to reload its game list, only where the profile has a verified http_get refresh
@@ -1106,18 +1256,37 @@ write_state() {
   gui=false
   if [ "$GUI_INSTALLED" -eq 1 ]; then gui=true; fi
   launcher=""
-  # a launcher this run wrote is recorded without being read again (see write_named_launcher)
+  # a launcher this run wrote is recorded without being read again (see write_safe_launcher)
   if [ -n "$LAUNCHER_DIR" ] && { [ "$LAUNCHER_WRITTEN" -eq 1 ] || has_marker "$LAUNCHER_DIR/$LAUNCHER_NAME"; }; then
     launcher="$LAUNCHER_DIR/$LAUNCHER_NAME"
   fi
   alias_kind=""
   if [ -n "$ALIAS" ]; then alias_kind=symlink; fi
-  tmps=$(mktemp "$BIN_DIR/$STATE_NAME.new.XXXXXX" 2>/dev/null) || {
-    warn "cannot write $f: mothdex upgrade will not be available for this install"
-    return 1
-  }
-  NEWSTATE=$tmps
-  if printf '{
+  if [ "$BIN_EXC" -eq 1 ]; then
+    if stage_write "$f.new" state_text; then
+      NEWSTATE=$STAGE
+      if mv -T -f "$STAGE" "$f"; then NEWSTATE=""; return 0; fi
+    fi
+  else
+    tmps=$(mktemp "$BIN_DIR/$STATE_NAME.new.XXXXXX" 2>/dev/null) || {
+      warn "cannot write $f: mothdex upgrade will not be available for this install"
+      return 1
+    }
+    NEWSTATE=$tmps
+    if state_text >"$tmps" && chmod 0644 "$tmps" && mv -f "$tmps" "$f"; then
+      NEWSTATE=""
+      return 0
+    fi
+  fi
+  if [ -n "$NEWSTATE" ]; then rm -f "$NEWSTATE"; fi
+  NEWSTATE=""
+  warn "cannot write $f: mothdex upgrade will not be available for this install"
+  return 1
+}
+
+# The state file; write_state sets the values it reads.
+state_text() {
+  printf '{
   "schema_version": 1,
   "source": "installer",
   "installer": "install.sh",
@@ -1140,14 +1309,7 @@ write_state() {
 }\n' "$(json_escape "$BIN_DIR")" "$(json_escape "$VERSION")" "$(json_escape "$TARGET")" "$(json_escape "$PROFILE")" "$gui" \
     "$(json_escape "$ALIAS")" "$(json_escape "$alias_kind")" \
     "$ST_ADDED" "$(json_escape "$ST_KIND")" "$(json_escape "$ST_FILE")" "$ST_VALUE" "$(json_escape "$launcher")" \
-    "$(json_escape "${ST_INSTALLED_AT:-$now}")" "$now" >"$tmps" && chmod 0644 "$tmps" && mv -f "$tmps" "$f"; then
-    NEWSTATE=""
-  else
-    rm -f "$tmps"
-    NEWSTATE=""
-    warn "cannot write $f: mothdex upgrade will not be available for this install"
-    return 1
-  fi
+    "$(json_escape "${ST_INSTALLED_AT:-$now}")" "$now"
 }
 
 # --- the shortcut (T-110 TM-12, TM-13) ------------------------------------------------------------------------------
@@ -1222,8 +1384,8 @@ remove_alias() { # name; only our link
 update_alias() {
   choose_alias
   if [ -n "$ALIAS" ] && ! alias_is_ours "$ALIAS"; then
-    # ln -s never replaces an existing name
-    if ln -s mothdex "$BIN_DIR/$ALIAS" 2>/dev/null; then
+    # ln -s never replaces an existing name; -n: nor creates inside a folder reached through a link of that name
+    if ln -s -n mothdex "$BIN_DIR/$ALIAS" 2>/dev/null; then
       ALIAS_NEW=$ALIAS
     else
       warn "cannot create the shortcut $BIN_DIR/$ALIAS (the file system may not support links)"
