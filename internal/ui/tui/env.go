@@ -50,7 +50,10 @@ type env struct {
 	updateNotice string
 	ctx          context.Context
 	svc          service
-	t            *i18n.Translator
+	t            *i18n.Translator // the translator at start; read it through tr
+	reloaded     atomic.Pointer[catalog]
+	translate    func(language string) *i18n.Translator // nil in tests that do not change the language
+	colorOff     func(color string) bool                // nil in tests that do not change the color
 	st           styles
 	prefer       app.Preference // download.prefer, the baseline of the P overlay
 	confirm      bool           // interface.confirm_downloads at start-up
@@ -70,6 +73,38 @@ type env struct {
 	panicRef atomic.Pointer[string]
 }
 
+// catalog is what a language change replaces. Commands translate on their own goroutines, hence the atomic swap.
+type catalog struct {
+	t   *i18n.Translator
+	num *message.Printer
+}
+
+// tr is the translator in use.
+func (e *env) tr() *i18n.Translator {
+	if c := e.reloaded.Load(); c != nil {
+		return c.t
+	}
+	return e.t
+}
+
+// numbers is the number printer of the language in use.
+func (e *env) numbers() *message.Printer {
+	if c := e.reloaded.Load(); c != nil {
+		return c.num
+	}
+	return e.num
+}
+
+// setLanguage reloads the catalog for a value of interface.language; the next frame is drawn with it.
+func (e *env) setLanguage(setting string) {
+	if e.translate == nil {
+		return
+	}
+	if t := e.translate(setting); t.Locale() != e.tr().Locale() {
+		e.reloaded.Store(&catalog{t: t, num: printer(t)})
+	}
+}
+
 // realAfter is the production timer.
 func realAfter(d time.Duration, msg tea.Msg) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
@@ -81,7 +116,7 @@ func (e *env) token() int64 { return e.seq.Add(1) }
 
 // yesAlias turns the first letter of the localized "Yes" into y, so [s/N] and [y/N] both work.
 func (e *env) yesAlias(k string) string {
-	yes := []rune(strings.ToLower(e.t.T("ui.messages.yes", nil)))
+	yes := []rune(strings.ToLower(e.tr().T("ui.messages.yes", nil)))
 	if len(yes) > 0 && k == string(yes[0]) {
 		return "y"
 	}
@@ -89,10 +124,10 @@ func (e *env) yesAlias(k string) string {
 }
 
 // T translates a key.
-func (e *env) T(key string, args i18n.Args) string { return e.t.T(key, args) }
+func (e *env) T(key string, args i18n.Args) string { return e.tr().T(key, args) }
 
 // N translates a plural key.
-func (e *env) N(key string, n int, args i18n.Args) string { return e.t.N(key, n, args) }
+func (e *env) N(key string, n int, args i18n.Args) string { return e.tr().N(key, n, args) }
 
 var unfilled = regexp.MustCompile(`\{[a-z_]+\}`)
 
@@ -150,14 +185,15 @@ func (e *env) describe(ae *app.Error) failure {
 		hintKey = k
 	}
 	msg := ae.Message
-	if e.t.Has(msgKey) {
-		if m := e.t.T(msgKey, args); !unfilled.MatchString(m) {
+	t := e.tr()
+	if t.Has(msgKey) {
+		if m := t.T(msgKey, args); !unfilled.MatchString(m) {
 			msg = m
 		}
 	}
 	hint := ""
-	if e.t.Has(hintKey) {
-		if h := e.t.T(hintKey, args); !unfilled.MatchString(h) {
+	if t.Has(hintKey) {
+		if h := t.T(hintKey, args); !unfilled.MatchString(h) {
 			hint = h
 		}
 	}

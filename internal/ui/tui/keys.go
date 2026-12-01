@@ -63,6 +63,7 @@ const (
 	actClearFinished
 	actFilter
 	actReset
+	actReload
 	actFailedOnly
 	actExport
 	actCover
@@ -212,8 +213,11 @@ func screenKey(sc screenID, key string) action {
 			return actRetry
 		}
 	case scSettings:
-		if key == "backspace" {
+		switch key {
+		case "backspace":
 			return actReset
+		case "r":
+			return actReload
 		}
 	}
 	return actNone
@@ -239,7 +243,7 @@ func helpFor(sc screenID) []helpKey {
 	case scHistory:
 		own = []helpKey{{"↑↓", "move"}, {"f", "failed_only"}, {"/", "filter"}, {"e", "export"}, {"enter", "details"}, {"esc", "back"}}
 	case scSettings:
-		own = []helpKey{{"↑↓", "move"}, {"enter", "edit"}, {"space", "toggle"}, {"backspace", "reset"}, {"esc", "back"}}
+		own = []helpKey{{"↑↓", "move"}, {"enter", "edit"}, {"r", "reload"}, {"space", "toggle"}, {"backspace", "reset"}, {"esc", "back"}}
 	}
 	return append(own, global...)
 }

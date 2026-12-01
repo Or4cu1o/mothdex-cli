@@ -66,9 +66,9 @@ func (e *env) finish(ctx context.Context, stderr io.Writer, err error) int {
 	} else {
 		f = e.failureOf(&app.Error{Code: app.CodeInternal, Message: "the TUI stopped", Cause: err})
 	}
-	_, _ = fmt.Fprintln(stderr, " ", cli.CodeLine(e.t, e.st.utf8, f.code, f.ref))
+	_, _ = fmt.Fprintln(stderr, " ", cli.CodeLine(e.tr(), e.st.utf8, f.code, f.ref))
 	if f.log != "" {
-		_, _ = fmt.Fprintln(stderr, " ", cli.LogLine(e.t, f.log))
+		_, _ = fmt.Fprintln(stderr, " ", cli.LogLine(e.tr(), f.log))
 	}
 	return 1
 }
@@ -134,7 +134,7 @@ func (g guard) crash() {
 
 func newEnvFrom(ctx context.Context, s *cli.Session) *env {
 	return &env{
-		ctx: ctx, svc: s.Svc, t: s.T, st: newStyles(s.NoColor, s.UTF8), prefer: s.Prefer, confirm: s.Confirm, boxart: s.Boxart, pageSize: s.PageSize,
+		ctx: ctx, svc: s.Svc, t: s.T, translate: s.Translate, colorOff: s.ColorOff, st: newStyles(s.NoColor, s.UTF8), prefer: s.Prefer, confirm: s.Confirm, boxart: s.Boxart, pageSize: s.PageSize,
 		dataDir: s.DataDir, logPath: s.LogPath, log: s.Log, rep: &cli.Reporter{Logs: s.Logs}, now: time.Now, after: realAfter, seq: &atomic.Int64{}, num: printer(s.T),
 	}
 }

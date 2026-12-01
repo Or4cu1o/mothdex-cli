@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/message"
 
 	"github.com/Or4cu1o/mothdex-cli/internal/app"
+	"github.com/Or4cu1o/mothdex-cli/internal/i18n"
 	"github.com/Or4cu1o/mothdex-cli/internal/ui/consent"
 	"github.com/Or4cu1o/mothdex-cli/internal/ui/gui/input"
 	"github.com/Or4cu1o/mothdex-cli/pkg/mothdex"
@@ -140,7 +141,10 @@ type Model struct {
 	config     []app.Setting     // every setting as ConfigList last gave it
 	specs      []app.SettingSpec // the schema: the environment variable of each key
 	settings   settingsState
-	cacheTotal int64 // the cache size Settings shows; -1 when CacheStats failed
+	cacheTotal int64             // the cache size Settings shows; -1 when CacheStats failed
+	saved      map[string]string // values saved in this run that the service does not use yet
+	reloaded   app.ReloadResult  // the result the reload panel shows
+	recheck    time.Time         // when to read the settings again after a job ended with a value pending
 
 	pads         []input.PadInfo // every joystick the backend sees, mapped or not
 	padsKnown    bool            // the backend has reported at least once
@@ -181,6 +185,9 @@ type (
 func New(o Options, now time.Time) (Model, []Cmd) {
 	if o.Clock == nil {
 		o.Clock = SystemClock()
+	}
+	if o.Context == nil {
+		o.Context = context.Background()
 	}
 	if o.Log == nil {
 		o.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -302,9 +309,12 @@ func (m Model) dispatch(msg Msg, now time.Time) (Model, []Cmd) {
 	case dbInfoMsg:
 		return m.onDBInfo(msg, now)
 	case configMsg:
-		return m.onConfig(msg), nil
+		m = m.onConfig(msg)
+		return m.applyLanguage(msg.list, now), nil
 	case configSetMsg:
-		return m.onConfigSet(msg)
+		return m.onConfigSet(msg, now)
+	case reloadDoneMsg:
+		return m.onReload(msg, now)
 	case cacheStatsMsg:
 		return m.onCacheStats(msg), nil
 	case cacheClearMsg:
@@ -390,6 +400,19 @@ func (m Model) onAction(a input.Action, repeat bool, now time.Time) (Model, []Cm
 
 func (m Model) onTick(now time.Time) (Model, []Cmd) {
 	m = m.showNotices(now)
+	due := !m.recheck.IsZero() && !now.Before(m.recheck)
+	if due {
+		m.recheck = time.Time{}
+	}
+	m, cmds := m.onScreenTick(now)
+	if due && m.screen != screenExit {
+		cmds = append(cmds, configCmd(m.o.Service))
+	}
+	return m, cmds
+}
+
+// onScreenTick checks the timers of the screen in front.
+func (m Model) onScreenTick(now time.Time) (Model, []Cmd) {
 	switch m.screen {
 	case screenSplash:
 		if !now.Before(m.start.Add(splashMax)) {
@@ -425,12 +448,17 @@ func (m Model) onDBInfo(msg dbInfoMsg, now time.Time) (Model, []Cmd) {
 		m.o.Log.Warn("gui: DBInfo", "err", msg.err)
 	} else {
 		m.db, m.entries, m.offline = dbLoaded, msg.entries, false
-		m.entriesText = message.NewPrinter(language.Make(strings.ReplaceAll(m.o.T.Locale(), "_", "-"))).Sprintf("%d", msg.entries)
+		m.entriesText = formatCount(m.o.T, msg.entries)
 	}
 	if m.screen == screenSplash {
 		m = m.goHome(now)
 	}
 	return m, nil
+}
+
+// formatCount is a number with the thousands separators of the language.
+func formatCount(t *i18n.Translator, n int64) string {
+	return message.NewPrinter(language.Make(strings.ReplaceAll(t.Locale(), "_", "-"))).Sprintf("%d", n)
 }
 
 // onConfig reads the gui.* keys. A key that is missing (an older schema) or invalid keeps its default.
@@ -440,6 +468,7 @@ func (m Model) onConfig(msg configMsg) Model {
 		return m
 	}
 	m.config = msg.list
+	m.saved = stillPending(m.saved, msg.list)
 	m = m.applySettings(msg.list)
 	for _, s := range msg.list {
 		value := strings.TrimSpace(fmt.Sprint(s.Value))
@@ -476,6 +505,9 @@ func (m Model) onJob(j app.JobSnapshot, now time.Time) (Model, []Cmd) {
 	}
 	if j.Terminal() && (!known || prev.State != j.State) { // the History is read again after each terminal event (docs/ux/gui.md section 5.9)
 		cmds = append(cmds, historyCmd(m.o.Service))
+		if m.anyPending() { // the service applies idle values right after it reports the last job
+			m.recheck = now.Add(idleRecheck)
+		}
 	}
 	if j.State == app.StateFailed && (!known || prev.State != app.StateFailed) {
 		var f failure // each job that fails is an occurrence of its own, shown here or in the Queue
@@ -618,6 +650,9 @@ func (m Model) NextWake(now time.Time) (time.Time, bool) {
 	}
 	if now.Before(m.toast.until) {
 		earliest(m.toast.until)
+	}
+	if !m.recheck.IsZero() {
+		earliest(m.recheck)
 	}
 	switch m.screen {
 	case screenSplash:

@@ -223,8 +223,8 @@ func TestSettingsEditToggleResetAndTheLimitsOfANumber(t *testing.T) {
 	if last := svc.sets[len(svc.sets)-1]; last != [2]string{"download.concurrency", "4"} {
 		t.Fatalf("sets %v", svc.sets)
 	}
-	if v := h.view(); !strings.Contains(v, "4") || !strings.Contains(v, "applies on next start") {
-		t.Fatalf("the saved value shows, with its note:\n%s", v)
+	if v := h.view(); !strings.Contains(v, "4") || strings.Contains(v, "applies on next start") {
+		t.Fatalf("the saved value shows, and a key that does not wait for a start says nothing of one:\n%s", v)
 	}
 	h.keys("down", "down", "space") // Cover art: a toggle, applied at once
 	if last := svc.sets[len(svc.sets)-1]; last != [2]string{"download.boxart", "false"} || h.m.boxart {
@@ -287,7 +287,7 @@ func TestSettingsClearCacheAsksFirst(t *testing.T) {
 	svc := settingsSvc()
 	h := newHarness(t, svc)
 	h.openSettings()
-	h.keys("G", "enter")
+	h.keys("G", "up", "enter") // the row above "Reload configuration"
 	if !strings.Contains(h.view(), "Clear cache (84.0 MB)? [y/N]") {
 		t.Fatalf("no question:\n%s", h.view())
 	}
@@ -443,7 +443,7 @@ func TestTheEntryPreferenceOverlaySurvivesSettings(t *testing.T) {
 		t.Fatalf("changing another setting lost the overlay: %+v", h.m.prefs)
 	}
 	h.keys("up", "G")
-	for i := 0; i < 8; i++ { // to Preferred languages, the 5th row
+	for i := 0; i < 9; i++ { // to Preferred languages, the 5th row
 		h.keys("k")
 	}
 	h.keys("enter", "ctrl+u")

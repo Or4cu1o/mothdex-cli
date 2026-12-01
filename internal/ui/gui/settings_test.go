@@ -21,7 +21,7 @@ func TestSettingRowsAreKeysOfTheSchema(t *testing.T) {
 		specs[sp.Key] = sp
 	}
 	for _, r := range settingRows {
-		if r.kind == kindCache || r.kind == kindInfo {
+		if r.kind == kindCache || r.kind == kindReload || r.kind == kindInfo {
 			continue
 		}
 		sp, ok := specs[r.id]
@@ -119,7 +119,7 @@ func TestSettingsShowRowsValuesAndChangeInPlace(t *testing.T) {
 	if svc.Count("config_set:download.concurrency=3") != 1 {
 		t.Fatalf("calls %v", svc.Calls())
 	}
-	h.mustHave("Applies on next start")
+	h.mustNotMatch(`Applies on next start`) // the key waits for an empty queue, and this fake applies it at once
 	h.press(input.Left)
 	if svc.Count("config_set:download.concurrency=2") != 1 {
 		t.Fatalf("calls %v", svc.Calls())
@@ -311,12 +311,12 @@ func TestSettingsTextSizeAppliesNow(t *testing.T) {
 func TestSettingsSecondPageHasLanguageConfirmAndTheCommandLineNote(t *testing.T) {
 	svc := settingsFixture()
 	h := openSettingsFromHome(t, svc, 1280, 720)
-	for i := 0; i < 12; i++ {
+	for i := 0; i < 13; i++ {
 		h.press(input.Down)
 	}
-	h.mustHave("Language", "Auto", "Confirm large downloads", "On", "Storage and system", "Cache", "System", "About")
+	h.mustHave("Language", "Auto", "Confirm large downloads", "On", "Storage and system", "Cache", "System", "About", "Reload configuration")
 	h.mustHave("More settings: run \"mothdex config list\" over SSH.")
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		h.press(input.Up)
 	}
 	h.press(input.Left) // the language row is not first any more: Right on it picks the first locale in place

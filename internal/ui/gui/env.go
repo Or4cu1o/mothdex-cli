@@ -80,8 +80,13 @@ type (
 
 // Options is what the composition root gives the model.
 type Options struct {
-	Service      Service
-	T            *i18n.Translator
+	Service Service
+	// Context is the session's: it ends when the program stops. nil is context.Background.
+	Context context.Context
+	T       *i18n.Translator
+	// Translate gives the translator for a reloaded interface.language, and whether English stands in for it because
+	// the font cannot draw that language. nil keeps T.
+	Translate    func(language string) (*i18n.Translator, bool)
 	Font         *text.Font
 	Display      *text.Font // the display face (Handjet) for short labels; nil draws them in Font at the title size
 	Clock        Clock

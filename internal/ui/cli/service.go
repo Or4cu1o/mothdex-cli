@@ -71,11 +71,13 @@ type Session struct {
 	UpdateChannel string
 	Svc           Service
 	T             *i18n.Translator
-	Prefer        app.Preference // download.prefer baseline; --prefer replaces a key's list
-	Boxart        bool           // download.boxart
-	Confirm       bool           // interface.confirm_downloads
-	PageSize      int            // interface.page_size
-	Color         string         // interface.color: auto | always | never
+	Translate     func(language string) *i18n.Translator // a reloaded interface.language; may be nil
+	ColorOff      func(color string) bool                // a reloaded interface.color; may be nil
+	Prefer        app.Preference                         // download.prefer baseline; --prefer replaces a key's list
+	Boxart        bool                                   // download.boxart
+	Confirm       bool                                   // interface.confirm_downloads
+	PageSize      int                                    // interface.page_size
+	Color         string                                 // interface.color: auto | always | never
 	Warnings      []string
 	LogPath       string // the log file, for the internal error hint
 	Close         func() // releases the service; may be nil

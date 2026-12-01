@@ -113,7 +113,7 @@ func runGUI(o options, logs *mlog.Session, stderr io.Writer) (code int) {
 	defer updates.wait() // runs before the closes above: an installation ends before the program does
 	opts := gui.Options{
 		Updates: updates.model(),
-		Service: sess.Svc, T: tr, Font: font, Display: display, Clock: gui.SystemClock(), Log: log, DataDir: sess.DataDir,
+		Service: sess.Svc, Context: ctx, T: tr, Translate: reloadedTranslator(sess.Translate, tr, fallback, warn), Font: font, Display: display, Clock: gui.SystemClock(), Log: log, DataDir: sess.DataDir,
 		MappingsPath: filepath.Join(sess.DataDir, userMappingsFile),
 		Version:      buildinfo.Get().Version, LocaleFallback: fallback, Width: w, Height: h, Safe: gui.AutoSafeArea,
 		Prefer: sess.Prefer, Boxart: sess.Boxart, Confirm: sess.Confirm,
@@ -197,6 +197,19 @@ func terminationSignals() <-chan struct{} {
 		close(done)
 	}()
 	return done
+}
+
+// reloadedTranslator is gui.Options.Translate: the session's translator for a reloaded interface.language, with the
+// same English stand-in as at start. A failure keeps the translator of the start.
+func reloadedTranslator(session func(string) *i18n.Translator, start *i18n.Translator, startFallback bool, warn func(string)) func(string) (*i18n.Translator, bool) {
+	return func(language string) (*i18n.Translator, bool) {
+		t, fallback, err := translator(session(language))
+		if err != nil {
+			warn("gui: cannot load the translations: " + err.Error())
+			return start, startFallback
+		}
+		return t, fallback
+	}
 }
 
 // translator returns the translator the GUI draws with: the session's, except for the languages the embedded

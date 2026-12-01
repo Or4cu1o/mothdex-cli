@@ -67,19 +67,23 @@ type Session struct {
 	UpdateChannel string          // update.channel
 	Svc           *app.Service
 	T             *i18n.Translator
-	Prefer        app.Preference // download.prefer baseline
-	Boxart        bool           // download.boxart
-	Confirm       bool           // interface.confirm_downloads
-	PageSize      int            // interface.page_size
-	Color         string         // interface.color: auto | always | never
-	Warnings      []string
-	LogPath       string        // mothdex.log
-	Logs          *mlog.Session // the process log; nil when main started none
-	LogsDir       string        // resolved paths.logs
-	DataDir       string        // resolved paths.data
-	NoColor       bool          // the final color decision of cli-conventions section 4
-	Log           *slog.Logger  // never nil
-	Close         func()        // releases the service and mothdex.log; main closes Logs
+	// Translate and ColorOff turn a reloaded interface.language and interface.color into what the UI draws with
+	// (ui.md section 6). Translate uses the catalogs loaded at start.
+	Translate func(language string) *i18n.Translator
+	ColorOff  func(color string) bool
+	Prefer    app.Preference // download.prefer baseline
+	Boxart    bool           // download.boxart
+	Confirm   bool           // interface.confirm_downloads
+	PageSize  int            // interface.page_size
+	Color     string         // interface.color: auto | always | never
+	Warnings  []string
+	LogPath   string        // mothdex.log
+	Logs      *mlog.Session // the process log; nil when main started none
+	LogsDir   string        // resolved paths.logs
+	DataDir   string        // resolved paths.data
+	NoColor   bool          // the final color decision of cli-conventions section 4
+	Log       *slog.Logger  // never nil
+	Close     func()        // releases the service and mothdex.log; main closes Logs
 
 	configFile, profile string // the --config and --profile of Open, for BundleOptions
 }
@@ -160,7 +164,10 @@ func Open(_ context.Context, o Options) (*Session, error) {
 	if lang == "" {
 		lang = cfg.Interface.Language
 	}
-	tr := bundle.New(bundle.Resolve(lang, os.Getenv, i18n.SystemLanguages))
+	translate := func(language string) *i18n.Translator {
+		return bundle.New(bundle.Resolve(language, os.Getenv, i18n.SystemLanguages))
+	}
+	tr := translate(lang)
 	if repairWarningKey != "" {
 		warnings = append([]string{tr.T(repairWarningKey, nil)}, warnings...)
 	}
@@ -247,13 +254,19 @@ func Open(_ context.Context, o Options) (*Session, error) {
 	}
 	return &Session{
 		Updater: updater, UpdateCheck: updateCheck, UpdateChannel: cfg.Update.Channel,
-		Svc: svc, T: tr, Prefer: preference(cfg.Download.Prefer), Boxart: cfg.Download.Boxart, Confirm: cfg.Interface.ConfirmDownloads,
+		Svc: svc, T: tr, Translate: translate, ColorOff: func(color string) bool { return colorOff(color, os.Getenv) }, Prefer: preference(cfg.Download.Prefer), Boxart: cfg.Download.Boxart, Confirm: cfg.Interface.ConfirmDownloads,
 		PageSize: cfg.Interface.PageSize, Color: cfg.Interface.Color, Warnings: warnings, LogPath: filepath.Join(logsDir, mlog.FileName),
 		Close: func() { _ = svc.Close(); _ = closeLog.Close() },
 		Logs:  o.Logs, LogsDir: logsDir, configFile: o.ConfigFile, profile: o.Profile,
 		DataDir: paths.Data, Log: logger,
-		NoColor: o.NoColor || cfg.Interface.Color == "never" || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb",
+		NoColor: o.NoColor || colorOff(cfg.Interface.Color, os.Getenv),
 	}, nil
+}
+
+// colorOff is the color decision of cli-conventions section 4 for a value of interface.color; --no-color reaches
+// the configuration as "never".
+func colorOff(color string, getenv func(string) string) bool {
+	return color == "never" || getenv("NO_COLOR") != "" || getenv("TERM") == "dumb"
 }
 
 // startupGrants are the start-up flags that reach the downloader: a session serves many commands, so
