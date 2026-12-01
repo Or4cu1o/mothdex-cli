@@ -13,6 +13,8 @@ Human output (tables, colors, progress, wording) belongs to Bússola (T-6). This
   (no progress bars); `-q/--quiet` suppresses everything except errors.
 - `--json` implies non-interactive: no confirmation prompts; when a prompt would be needed, the command fails with
   `confirmation_required` unless `-f/--force` is given.
+- `--events` (T-132) writes an NDJSON event stream to stdout instead, for `search` and `download`. It cannot
+  be combined with `--json`. The full contract is in [`ndjson-events.md`](ndjson-events.md).
 
 ## 2. `--json` envelope (schema v1)
 
@@ -150,5 +152,6 @@ This replaces the legacy two-value flag `-e <fmt> <path>`, which Cobra cannot ex
 
 ## Resolved questions (Regente, T-2 phase 1)
 
-- OQ-OUT-1: `download --json-events` (NDJSON progress) is deferred to the backlog.
+- OQ-OUT-1: `download --json-events` (NDJSON progress) was deferred to the backlog. It is now `--events`, defined in
+  [`ndjson-events.md`](ndjson-events.md) (T-132).
 - OQ-OUT-2: no CSV BOM option.
