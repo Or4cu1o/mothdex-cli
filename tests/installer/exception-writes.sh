@@ -56,7 +56,7 @@ planted_left() { # folder, count: the planted names are all still there
 
 for fst in ntfs ntfs3 fuseblk exfat; do
   for kind in link dirlink fifo; do
-    victim=file
+    victim='file'
     if [ $kind = dirlink ]; then victim=dir; fi
     reset_share "batocera-$fst-planted-$kind"
     fs_batocera
@@ -64,7 +64,7 @@ for fst in ntfs ntfs3 fuseblk exfat; do
     make_ex_victim $victim
     FAKE_FSTYPE=$fst
     export FAKE_FSTYPE
-    planted_inst $kind "$BATO_BIN $BATO_PORTS" --version v1.3.0
+    planted_inst "$kind" "$BATO_BIN $BATO_PORTS" --version v1.3.0
     check "exit 0, no hang" rc_is 0
     ex_victim_unchanged "$fst $kind" $victim
     check "CLI is a regular file" regular $BATO_BIN/mothdex
@@ -87,7 +87,7 @@ for kind in link fifo; do
   make_ex_victim file
   FAKE_FSTYPE=ntfs3
   export FAKE_FSTYPE
-  planted_inst $kind $RECAL_BIN --version v1.3.0
+  planted_inst "$kind" $RECAL_BIN --version v1.3.0
   check "exit 0, no hang" rc_is 0
   ex_victim_unchanged "recalbox $kind" file
   check "CLI and GUI installed" both_executable $RECAL_BIN
@@ -100,7 +100,7 @@ for kind in link fifo; do
   make_ex_victim file
   FAKE_FSTYPE=ntfs3
   export FAKE_FSTYPE
-  planted_inst $kind $BATO_BIN --profile generic --bin-dir $BATO_BIN --version v1.3.0
+  planted_inst "$kind" $BATO_BIN --profile generic --bin-dir $BATO_BIN --version v1.3.0
   check "generic gets no exception" rc_not0
   check "no binary" absent $BATO_BIN/mothdex
   ex_victim_unchanged "generic $kind" file
@@ -110,7 +110,7 @@ done
 # Even a link at the very random name (a stubbed source) is refused by the check and the noclobber write.
 SUFFIX_X=cccccccccccccccc
 for name in .mothdex-exec-test .mothdex.new .mothdex-gui.new .mothdex-licenses.new .mothdex-install.json.new; do
-  victim=file
+  victim='file'
   if [ $name = .mothdex-licenses.new ]; then victim=dir; fi
   reset_share "batocera-at-the-name-$name"
   fs_batocera

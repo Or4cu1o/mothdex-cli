@@ -1142,13 +1142,6 @@ remove_other_card_launchers() {
   done
 }
 
-launcher_text() { printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BIN_DIR"; }
-
-launcher_done() {
-  LAUNCHER_WRITTEN=1
-  say "Launcher: $1 (opt out with --no-launcher; --uninstall removes it)"
-}
-
 # IC-11 (TH-22): ask the frontend to reload its game list, only where the profile has a verified http_get refresh
 # (profiles/*.yaml). Literal loopback URL, no proxy, no redirect, 3 seconds, curl only, never fatal.
 refresh_frontend() {
