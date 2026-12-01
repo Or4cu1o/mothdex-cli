@@ -20,7 +20,8 @@ Command-line client for the [Mothdex](https://api.mothdex.net) API.
 - Cache with TTL and size limit, request history
 - Interactive shell, terminal UI and `mothdex gui` to open the installed gamepad interface
 - Grouped help with runnable examples: `mothdex --help`, `mothdex help config`, `mothdex help exit-codes` and [error recovery](docs/errors.md). Help follows `--lang` or `interface.language` in English and Brazilian Portuguese; other locales fall back to English
-- Per-system profiles (Batocera, Recalbox, EmuELEC, Lakka, RetroBat, EmuDeck, RetroDECK, generic)
+- Per-system profiles (Batocera, Recalbox, EmuELEC, Lakka, RetroBat, EmuDeck, RetroDECK, generic; ROCKNIX and muOS are
+  new and **unconfirmed**: built from their sources, never run on a device)
 - Localization (`en_us`, `pt_br`, `es_es`, `ru_ru`, `hi_in`, `ja_jp`, `zh_cn`)
 - Localized CLI usage details, stable `--json` output with readable English errors, and documented exit codes
 - API errors include HTTP status or a safe redirect hostname; redirect messages omit configured API hosts and related domains

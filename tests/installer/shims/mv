@@ -1,0 +1,17 @@
+#!/bin/sh
+# mv stand-in: records every "mv -T" in $FAKE_LOG.mv. FAKE_NO_MV_T makes -T unknown. FAKE_RACE (a folder or a file)
+# plants a link to it at the launcher just before the rename, as a process racing the installer would. Anything else is
+# the real mv.
+if [ "${1:-}" = -T ]; then
+  [ -z "${FAKE_NO_MV_T:-}" ] || exit 1
+  printf '%s\n' "$*" >>"$FAKE_LOG.mv"
+  last=""
+  for a in "$@"; do last=$a; done
+  case $last in
+    */Mothdex.sh) if [ -n "${FAKE_RACE:-}" ]; then /bin/ln -sfn "$FAKE_RACE" "$last"; fi ;;
+  esac
+fi
+for real in /bin/mv /usr/bin/mv; do
+  if [ -x "$real" ]; then exec "$real" "$@"; fi
+done
+exit 127

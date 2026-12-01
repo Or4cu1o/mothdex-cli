@@ -6,6 +6,11 @@ thing you can give the project. One short report per system and device is plenty
 
 ## What to test per system
 
+ROCKNIX and muOS are **unconfirmed**: their profiles come from the systems' sources and no one has run them on a
+device. The questions a report there can settle are B14 to B24, B26 and B27 of
+[ports.md section 8](contracts/cli/ports.md). Answers that show paths, library locations or mount tables go in
+private, not in a public issue.
+
 On every system, first run `mothdex --version` and `mothdex-gui --probe` (GUI systems), and keep the output for the form.
 
 | System | What to try |
@@ -15,6 +20,8 @@ On every system, first run `mothdex --version` and `mothdex-gui --probe` (GUI sy
 | EmuELEC | Install; **Mothdex** shows in the ports scripts menu; the GUI starts with the pad; search and a download; uninstall. |
 | Lakka | Install over SSH (no launcher on Lakka); `mothdex` search and a download. |
 | RetroBat | Install with `install.ps1` (RetroBat is detected, or pass its path); **Mothdex** shows in the Windows system; GUI, pad, search, download; uninstall. |
+| ROCKNIX (**unconfirmed**) | Install over SSH; **Mothdex** shows in Ports (note any warning, or why the launcher was skipped); GUI starts with the pad; search and a download that shows after the reload; uninstall. |
+| muOS (**unconfirmed**) | Install over SSH; **Mothdex** shows under Explore → Ports; GUI starts with the pad; search and a download; uninstall. |
 | EmuDeck | Install; run `mothdex-gui` from Desktop Mode or `mothdex tui` in a terminal; Steam Deck controls; search and a download. |
 | RetroDECK | Install; same as EmuDeck. |
 | Linux | Install with the `generic` profile; `mothdex`, `mothdex tui`, `mothdex-gui` (on X11 and Wayland if you can); uninstall. |
@@ -31,7 +38,7 @@ announcement names; `v0.1.1` is only an example). A pre-release tag needs `--ver
 pre-releases by default.
 
 ```sh
-# Linux, macOS, Batocera, Recalbox, EmuELEC, Lakka, EmuDeck, RetroDECK (over SSH or a terminal)
+# Linux, macOS, Batocera, Recalbox, EmuELEC, Lakka, ROCKNIX, muOS, EmuDeck, RetroDECK (over SSH or a terminal)
 curl -fsSLO https://raw.githubusercontent.com/Or4cu1o/mothdex-cli/v0.1.1/install.sh
 less install.sh                      # read it first
 sh install.sh --version v0.1.1 --dry-run    # downloads and verifies, changes nothing
@@ -47,7 +54,7 @@ Get-Content install.ps1              # read it first
 ```
 
 The installer picks the profile for your system. To force one, add `--profile batocera` (or `recalbox`, `emuelec`,
-`lakka`, `emudeck`, `retrodeck`, `generic`), and `--no-gui` to install the command-line client only. To remove
+`lakka`, `rocknix`, `muos`, `emudeck`, `retrodeck`, `generic`), and `--no-gui` to install the command-line client only. To remove
 everything it installed, run it again with `--uninstall`. Details: [docs/release.md](release.md#installing).
 
 ## How to send an error

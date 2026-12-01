@@ -37,6 +37,8 @@ body:
         - recalbox
         - emuelec
         - lakka
+        - rocknix
+        - muos
         - emudeck
         - retrodeck
         - generic
