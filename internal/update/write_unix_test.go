@@ -168,6 +168,72 @@ func TestNoticeWriteStaysInTheNewFolder(t *testing.T) {
 	}
 }
 
+// A real folder renamed into the name before it is opened is not the new one: it is left as it was.
+func TestNoticeWriteRefusesAnotherFolderAtTheNewName(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		noModes bool
+		mode    os.FileMode
+		content string // a file already in that folder
+		foreign bool   // the folder belongs to another user
+	}{
+		{name: "other mode", mode: 0755},
+		{name: "not empty", mode: 0700, content: "kept"},
+		{name: "not empty without modes", noModes: true, mode: 0700, content: "kept"},
+		{name: "other owner", mode: 0700, foreign: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u, s := fixture(t)
+			other := filepath.Join(s.Dir, "other")
+			if err := os.Mkdir(other, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(other, tc.mode); err != nil { //nolint:gosec // a folder unlike the new one.
+				t.Fatal(err)
+			}
+			want := 0
+			if tc.content != "" {
+				want = 1
+				if err := os.WriteFile(filepath.Join(other, tc.content), []byte("mine"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			oldUID := effectiveUID
+			t.Cleanup(func() { effectiveUID = oldUID })
+			swapped := ""
+			seams(t, tc.noModes, func(step, path string) {
+				if swapped != "" || step != "open" {
+					return
+				}
+				if err := os.Rename(path, path+".moved"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(other, path); err != nil {
+					t.Fatal(err)
+				}
+				if tc.foreign {
+					effectiveUID = func() int { return os.Geteuid() + 1 }
+				}
+				swapped = path
+			})
+			u.writeNotices(s.Dir, map[string][]byte{"go-modules-mothdex.txt": []byte("new")})
+			if swapped == "" {
+				t.Fatal("the step was not reached")
+			}
+			entries, err := os.ReadDir(swapped)
+			if err != nil || len(entries) != want {
+				t.Fatalf("other folder changed: %v %v", entries, err)
+			}
+			if got := modeOf(t, swapped); got != tc.mode {
+				t.Fatalf("other folder mode %o", got)
+			}
+			if _, err = os.Lstat(filepath.Join(s.Dir, "mothdex-licenses")); !os.IsNotExist(err) {
+				t.Fatalf("installed the other folder: %v", err)
+			}
+		})
+	}
+}
+
 func TestRemovalsStayInsideTheInstallFolder(t *testing.T) {
 	const notice, lock = "go-modules-mothdex.txt", ".mothdex-update.lock"
 	for _, tc := range []struct {

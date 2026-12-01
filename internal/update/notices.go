@@ -1,7 +1,9 @@
 package update
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,9 +132,9 @@ func buildNotices(dir string, notices map[string][]byte) (string, error) {
 	}
 	tmp := filepath.Join(dir, name)
 	// Everything below goes through this handle, so the name may change without moving the writes.
-	sub, err := openNewFolder(parent, name)
+	sub, err := openNewFolder(parent, name, folderMode, noModes)
 	if err != nil {
-		return tmp, err
+		return "", err // what is at the name may not be ours to remove; an old leftover goes at a later start
 	}
 	defer func() { _ = sub.Close() }()
 	var folder *os.File
@@ -158,8 +160,10 @@ func buildNotices(dir string, notices map[string][]byte) (string, error) {
 	return tmp, err
 }
 
-// openNewFolder opens the folder just made at name, and refuses a link or another folder found there.
-func openNewFolder(parent *os.Root, name string) (*os.Root, error) {
+// openNewFolder opens the folder just made at name with mode. It refuses a link, and a folder that does not look
+// like that one: it must be empty, belong to the effective user and have that mode. Without permission bits the mode
+// says nothing and is not compared. A folder that passes all of this cannot be told apart from the new one.
+func openNewFolder(parent *os.Root, name string, mode os.FileMode, noModes bool) (*os.Root, error) {
 	beforeStep("open", filepath.Join(parent.Name(), name))
 	sub, err := parent.OpenRoot(name)
 	if err != nil {
@@ -168,15 +172,33 @@ func openNewFolder(parent *os.Root, name string) (*os.Root, error) {
 	named, err := parent.Lstat(name)
 	if err == nil {
 		var opened os.FileInfo
-		if opened, err = sub.Stat("."); err == nil && (!named.IsDir() || !os.SameFile(named, opened)) {
+		if opened, err = sub.Stat("."); err == nil &&
+			(!named.IsDir() || !os.SameFile(named, opened) || !madeAs(opened, mode, noModes)) {
 			err = fmt.Errorf("unsafe licence folder")
 		}
+	}
+	if err == nil {
+		err = requireEmpty(sub)
 	}
 	if err != nil {
 		_ = sub.Close()
 		return nil, err
 	}
 	return sub, nil
+}
+func requireEmpty(root *os.Root) error {
+	f, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	switch _, err = f.ReadDir(1); {
+	case errors.Is(err, io.EOF):
+		return nil
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("unsafe licence folder")
 }
 func (u *Updater) writeNotices(dir string, notices map[string][]byte) {
 	if err := replaceNotices(dir, notices); err != nil {

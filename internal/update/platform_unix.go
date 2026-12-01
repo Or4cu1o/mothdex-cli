@@ -16,6 +16,12 @@ var effectiveUID = os.Geteuid
 var hardLink = os.Link
 
 func isReparse(_ os.FileInfo) bool { return false }
+
+// madeAs says whether a folder has the owner and, where modes exist, the mode of one this process just made.
+func madeAs(st os.FileInfo, mode os.FileMode, noModes bool) bool {
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	return ok && int64(sys.Uid) == int64(effectiveUID()) && (noModes || st.Mode().Perm() == mode)
+}
 func trustedDir(dir string) (string, error) {
 	st, err := os.Lstat(dir)
 	if err != nil {
