@@ -244,6 +244,10 @@ along with the GUI. Kept on purpose during the beta (it shows start-up errors to
 - When there is no cover or the decode fails, the tile shows the placeholder.
 - WebP needs `golang.org/x/image/webp`; it comes with the same `x/image` module.
 
+**Configuration reload** (issue #121): Settings has **Reload configuration**, and every Settings change calls
+`ReloadConfig`. The key classes, the failure dialog and the downloads rule are in [`ui.md`](ui.md) §6.
+`gui.confirm_button`, `gui.text_size` and `gui.safe_area` are live: the layout is computed again on the next frame.
+
 ## 6. Packaging (for Guindaste; High, supply chain)
 
 **GoReleaser.** A second build `id: mothdex-gui`:

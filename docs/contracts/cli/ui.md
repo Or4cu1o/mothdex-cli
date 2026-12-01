@@ -195,7 +195,8 @@ Q4 from Vitral: keep **`github.com/peterh/liner` v1.2.3**, as PLAN §9 says.
 - `download.prefer.*`
 - `download.boxart`
 
-Every other key shows `applies on next start`, because the running service keeps its startup config (backlog item F3).
+Every other key follows §6: after a successful `ConfigSet` the TUI calls `ReloadConfig`, and the label shows that
+result (`applied`, `applies when the queue is empty` or `applies on next start`).
 
 **Small terminals.** `layout.go` implements tui §9:
 - `tier(w, h)` returns one of `full`, `narrow`, `short` or `tooSmall`.
@@ -237,7 +238,7 @@ Items for Forja (app layer). None of them blocks T-41.
 |---|---|---|
 | F1 | Config schema metadata for completion and Settings, through `ConfigSchema() []SettingSpec{Key, Kind, Enum []string, Min, Max string, Env string}` (`schema.go` already has kind, range and enum) | static table in the UI for the curated keys |
 | F2 | `SearchPage.Dropped` (SLUG-RULE, already assigned) | show the warning once the field exists |
-| F3 (backlog) | live reload of config in the running service after `ConfigSet` | `applies on next start` label |
+| F3 | live reload of config in the running service: designed in §6 (T-139a) | `applies on next start` label until §6 lands |
 | F5 (backlog) | per-request `Force`, `AllowExecutable` and `Concurrency` in `DownloadRequest` (Sentinela review first) | the Shell rejects the flags (§2.1) |
 | F4 (backlog) | `HistoryFilter.Slug` / `Offset`, if `history.jsonl` grows large | load all records, filter client-side |
 
@@ -252,6 +253,66 @@ Deviations from the UX docs, to be confirmed by Bússola via Regente:
 - **D2.** Shell `help` text is the cobra help (English, the same as `--help`) until command help is translated. The UX doc names i18n keys `help.<cmd>`.
 - **D3.** Shell `n`, `p` and `last` after a restart print `ui.shell.no_page` (§2.2). Indexes keep working.
 - **D4.** Inside the Shell, `--allow-executable` and `-j` are a usage error and `-f` only skips prompts; start-up `-f` is not applied to the session (§2.1).
+
+## 6. Live configuration reload (F3, T-139a, issue #121)
+
+Owner: Alicerce · Implementers: Forja (app service), Vitral (TUI, GUI) · Risk: Medium.
+
+**Trigger: explicit only.** No file watch, because inotify is missing or unreliable on some Ports devices, FAT
+shares and network mounts, and editors save by rename. No SIGHUP, because Windows has none and a Port has no
+terminal. Reload runs in two cases:
+- The UI calls `ReloadConfig` after each successful `ConfigSet` or `ConfigReset`.
+- The user picks **Reload configuration** in Settings (TUI and GUI; Vitral chooses the key, Bússola the wording),
+  after editing the file outside the UI.
+
+The CLI commands are one-shot and never reload.
+
+**API (app service, Forja).**
+
+```go
+func (s *Service) ReloadConfig(ctx context.Context) (ReloadResult, error)
+type ReloadResult struct {
+    Applied, Pending, NeedsRestart, Overridden []string // keys whose file value changed, by class
+}
+```
+
+- It reads the file again with the **startup** environment and flags. Precedence is unchanged (config.md §1), so a
+  key whose effective source is `env` or `flag` does not move and is listed in `Overridden`.
+- Reloads are serialized by a mutex. The whole file is validated first. Any error (unreadable file, type, range,
+  unknown version) returns `invalid_config` with `key`, `value` and `source`, and **nothing changes**: no key is
+  half-applied, even when the bad key is a restart-only key.
+- **Atomic swap.** The service keeps its live settings in one immutable snapshot behind an `atomic.Pointer`.
+  Readers take the pointer once per operation, and a reload publishes a new snapshot in one store. `ConfigList`
+  marks a key whose file value differs from the running value (additive `Setting.Pending bool`), so the Settings
+  labels stay true after a restart-only change.
+
+**Key classes** (one table in `internal/config` next to the specs; every key has exactly one class):
+
+| Class | Keys | When it applies |
+|---|---|---|
+| live | `interface.*` (language, color, confirm_downloads, page_size), `gui.*` (confirm_button, which is the keymap, text_size, safe_area), `download.prefer.*`, `download.boxart` | at the swap. The UI re-reads them and redraws: a language change reloads the UI catalog on the next frame. There is no `theme` key (config.md §2) |
+| idle | `download.concurrency`, `max_attempts`, `not_found_retries`, `first_byte_timeout`, `idle_timeout`, `on_exists`, `max_file_size`, `verify` | at the next moment no job is active. Listed in `Pending` until then. The downloads part drops its cached downloaders and builds new ones with the new values |
+| restart | `api.*`, `cache.*`, `paths.*`, `log.*`, `update.*`, `profile.*`, `download.dir`, `download.allowed_hosts` | on next start. These choose the client, cache, log files, where files land and the launcher-folder and host checks, so they stay fixed for the process life |
+
+**Downloads in progress.** A reload never changes an active or queued job. A queued job keeps its destination and
+settings from `Enqueue`. Only jobs enqueued after an idle swap see idle-class values. `on_exists: overwrite` still
+needs `--force` (config.md §5).
+
+**Failure in the UI.** The UI shows the error and its hint in a toast (TUI) or a dialog (GUI) and keeps running with
+the old values. The Settings screen shows the running values.
+
+**Tests.**
+- Pure rule: every key of `config.Specs()` has exactly one class, so a new key without a class fails the test.
+- Service, with a fake file, a fake downloader and no real clock:
+  - an invalid file, or a bad restart-only key, returns `invalid_config` and leaves the snapshot pointer and
+    `ConfigList` unchanged;
+  - a live change is in `Applied` and visible at once;
+  - an idle change while a fake job is active is in `Pending`, the job keeps its values, and the new values apply
+    after the job ends;
+  - a restart change is in `NeedsRestart`, the running value stays, and `Setting.Pending` is true;
+  - a key set by env or flag is in `Overridden`.
+- Race: readers loop over the snapshot while reloads run (`-race`).
+- UI model tests: the toast or dialog on error; the three labels after `ConfigSet`; a language switch redraws.
 
 ## GUI command launcher (T-112)
 
