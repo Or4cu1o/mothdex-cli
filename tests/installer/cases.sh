@@ -1707,6 +1707,7 @@ rm -rf /tmp/stamped /tmp/stamped-bad /tmp/stamp-src
 INST_LAUNCHER=1
 
 . "$REPO/tests/installer/rocknix-muos.sh"
+. "$REPO/tests/installer/exception-writes.sh"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

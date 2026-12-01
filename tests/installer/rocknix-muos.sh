@@ -40,8 +40,8 @@ fs_muos() {
 
 reset_ports() {
   reset "$1"
-  rm -rf /mnt/mmc /mnt/sdcard /tmp/ports-victim "$MOUNTS" "$FAKE_LOG.mv" /root/.local /root/.profile
-  unset FAKE_FSTYPE FAKE_MOUNTINFO FAKE_MOUNTED FAKE_SUFFIX FAKE_NO_MKTEMP_U FAKE_NO_MV_T FAKE_RACE FAKE_NOEXEC_LAUNCHER FAKE_UID
+  rm -rf /mnt/mmc /mnt/sdcard /tmp/ports-victim "$MOUNTS" "$FAKE_LOG.mv" "$FAKE_LOG.chmod" /root/.local /root/.profile
+  unset FAKE_FSTYPE FAKE_NO_MOUNT_EXEC FAKE_MOUNTINFO FAKE_MOUNTED FAKE_SUFFIX FAKE_NO_MKTEMP_U FAKE_NO_MV_T FAKE_RACE FAKE_NOEXEC_LAUNCHER FAKE_UID
 }
 
 # A run that must not block on a pipe: bounded by the real timeout (the shim of that name only records).
@@ -429,7 +429,7 @@ for fst in ntfs ntfs3 fuseblk; do
   victim_unchanged "rocknix $fst" file
   # only the hardened write of the named folder is left: unpredictable name, no chmod
   check "written by the named-folder procedure" random_temp_used
-  check "never chmodded" mode_is $ROC_PORT 644
+  check "never chmodded" file_lacks "$FAKE_LOG.chmod" Mothdex.sh
 
   reset_ports "rocknix-$fst-bin-dir"
   fs_rocknix
