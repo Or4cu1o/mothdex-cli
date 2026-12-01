@@ -41,7 +41,7 @@ fs_muos() {
 reset_ports() {
   reset "$1"
   rm -rf /mnt/mmc /mnt/sdcard /tmp/ports-victim "$MOUNTS" "$FAKE_LOG.mv" /root/.local /root/.profile
-  unset FAKE_MOUNTINFO FAKE_MOUNTED FAKE_SUFFIX FAKE_NO_MKTEMP_U FAKE_NO_MV_T FAKE_RACE FAKE_NOEXEC_LAUNCHER FAKE_UID
+  unset FAKE_FSTYPE FAKE_MOUNTINFO FAKE_MOUNTED FAKE_SUFFIX FAKE_NO_MKTEMP_U FAKE_NO_MV_T FAKE_RACE FAKE_NOEXEC_LAUNCHER FAKE_UID
 }
 
 # A run that must not block on a pipe: bounded by the real timeout (the shim of that name only records).
@@ -395,6 +395,82 @@ for fst in ext2/ext3 FAIL; do
   check "muos, filesystem $fst: no binary" absent /mnt/mmc/bin/mothdex
 done
 
+# The NTFS family holds links, so on these two systems it gets no FAT exception: a launcher written by path under the
+# PID name would follow a planted link. The link is planted under the installer's own PID (exec keeps it).
+planted_pid_inst() { # folder of the launcher
+  # shellcheck disable=SC2016  # expanded by the inner shell
+  sh -c 'ln -s /tmp/ports-victim "$1/.Mothdex.sh.$$"; exec sh "$2" --version v1.3.0' sh "$1" "$REPO/install.sh" >"$OUT" 2>&1
+  RC=$?
+}
+for fst in ntfs ntfs3 fuseblk; do
+  reset_ports "muos-$fst-planted-link"
+  fs_muos mmc
+  mkdir -p /mnt/mmc/ROMS/Ports
+  chmod 0777 /mnt/mmc/ROMS/Ports
+  make_victim file
+  FAKE_FSTYPE=$fst
+  export FAKE_FSTYPE
+  planted_pid_inst /mnt/mmc/ROMS/Ports
+  check "exit 0" rc_is 0
+  check "no launcher" absent /mnt/mmc/ROMS/Ports/Mothdex.sh
+  check "skip explained" out_has "launcher skipped"
+  victim_unchanged "muos $fst" file
+
+  reset_ports "rocknix-$fst-planted-link"
+  fs_rocknix
+  printf '%s\n' "$STORAGE_LINE" "35 30 179:9 / /storage/games-external rw - $fst /dev/mmcblk1p1 rw" \
+    "41 30 179:9 /roms /storage/roms rw - $fst /dev/mmcblk1p1 rw" >$MOUNTS
+  make_victim file
+  FAKE_FSTYPE=$fst
+  export FAKE_FSTYPE
+  planted_pid_inst $ROC_PORTS
+  check "exit 0" rc_is 0
+  victim_unchanged "rocknix $fst" file
+  # only the hardened write of the named folder is left: unpredictable name, no chmod
+  check "written by the named-folder procedure" random_temp_used
+  check "never chmodded" mode_is $ROC_PORT 644
+
+  reset_ports "rocknix-$fst-bin-dir"
+  fs_rocknix
+  mkdir -p /storage/bin
+  chmod 0777 /storage/bin
+  FAKE_FSTYPE=$fst
+  export FAKE_FSTYPE
+  inst --version v1.3.0
+  check "$fst bin_dir refused" rc_not0
+  check "$fst: no binary" absent /storage/bin/mothdex
+done
+
+# The FAT exception needs the system itself, not only --profile.
+reset_ports rocknix-fat-on-another-system
+fs_rocknix
+printf 'NAME="EmuELEC"\nID=emuelec\n' >/etc/os-release
+mkdir -p /storage/bin
+chmod 0777 /storage/bin
+FAKE_FSTYPE=exfat inst --profile rocknix --version v1.3.0
+check "--profile rocknix elsewhere: no FAT exception" rc_not0
+check "no binary" absent /storage/bin/mothdex
+reset_ports muos-fat-on-another-system
+mkdir -p /mnt/mmc/ROMS /mnt/mmc/bin
+printf 'NAME="EmuELEC"\nID=emuelec\n' >/etc/os-release
+chmod 0777 /mnt/mmc/bin
+FAKE_FSTYPE=exfat inst --profile muos --bin-dir /mnt/mmc/bin --version v1.3.0
+check "--profile muos elsewhere: no FAT exception" rc_not0
+check "no binary" absent /mnt/mmc/bin/mothdex
+
+# An existing Ports folder is reused whatever its spelling: no second folder on a card that tells them apart.
+for name in ports PORTS; do
+  reset_ports "muos-existing-$name"
+  fs_muos mmc
+  mkdir -p /mnt/mmc/ROMS/$name
+  inst --version v1.3.0
+  check "launcher in $name" test -x /mnt/mmc/ROMS/$name/Mothdex.sh
+  check "no second folder" absent /mnt/mmc/ROMS/Ports
+  check "state records it" file_has /mnt/mmc/MUOS/application/Mothdex/.mothdex-install.json "/mnt/mmc/ROMS/$name/Mothdex.sh"
+  inst --uninstall
+  check "uninstall removes it" absent /mnt/mmc/ROMS/$name/Mothdex.sh
+done
+
 # muOS: detection and the launcher on each card; 7: the exec bit.
 MUOS_BIN=/mnt/mmc/MUOS/application/Mothdex
 for card in mmc sdcard; do
@@ -419,6 +495,53 @@ check "launcher on SD1" test -x /mnt/mmc/ROMS/Ports/Mothdex.sh
 mkdir -p /mnt/sdcard/ROMS
 inst --uninstall
 check "the launcher on the other card goes too" absent /mnt/mmc/ROMS/Ports/Mothdex.sh
+reset_ports muos-reinstall-after-sd2
+fs_muos mmc
+inst --version v1.3.0
+check "launcher on SD1" test -x /mnt/mmc/ROMS/Ports/Mothdex.sh
+mkdir -p /mnt/sdcard/ROMS
+inst --no-launcher --version v1.3.0
+check "--no-launcher leaves the old one" test -x /mnt/mmc/ROMS/Ports/Mothdex.sh
+inst --version v1.3.0
+check "launcher moves to SD2" test -x /mnt/sdcard/ROMS/Ports/Mothdex.sh
+check "the SD1 launcher is removed" absent /mnt/mmc/ROMS/Ports/Mothdex.sh
+check "removal reported" out_has "Removed /mnt/mmc/ROMS/Ports/Mothdex.sh"
+check "state records SD2" file_has $MUOS_BIN/.mothdex-install.json '"launcher": "/mnt/sdcard/ROMS/Ports/Mothdex.sh"'
+for kind in unmarked link; do
+  reset_ports "muos-other-card-$kind"
+  fs_muos mmc sdcard
+  mkdir -p /mnt/mmc/ROMS/Ports
+  old=/mnt/mmc/ROMS/Ports/Mothdex.sh
+  if [ $kind = unmarked ]; then
+    echo 'echo mine' >$old
+  else
+    printf '# mothdex-launcher v3\n' >/tmp/ports-victim
+    ln -s /tmp/ports-victim $old
+  fi
+  before=$(ls -ld $old)
+  inst --version v1.3.0
+  check "new launcher written" test -x /mnt/sdcard/ROMS/Ports/Mothdex.sh
+  check "$kind file on the other card kept" text_is "$(ls -ld $old)" "$before"
+done
+
+# A card mounted noexec: busybox as root answers -x from the mode bits, so the mount options decide.
+for options in rw,noexec rw,relatime; do
+  reset_ports "muos-mount-$options"
+  fs_muos mmc sdcard
+  printf '%s\n' "20 1 179:1 / / rw,noexec - ext4 /dev/root rw" "50 20 179:3 / /mnt/sdcard $options - exfat /dev/mmcblk1p1 rw" >$MOUNTS
+  FAKE_MOUNTINFO=$MOUNTS
+  export FAKE_MOUNTINFO
+  inst --version v1.3.0
+  check "exit 0" rc_is 0
+  if [ $options = rw,noexec ]; then
+    check "noexec card: no launcher" absent /mnt/sdcard/ROMS/Ports/Mothdex.sh
+    check "noexec card: warned" out_has "cannot be made executable"
+    check "noexec card: not recorded" file_has $MUOS_BIN/.mothdex-install.json '"launcher": ""'
+  else
+    check "the card's own options count, not the root's" test -x /mnt/sdcard/ROMS/Ports/Mothdex.sh
+  fi
+done
+
 reset_ports muos-no-exec-bit
 fs_muos mmc
 FAKE_NOEXEC_LAUNCHER=1

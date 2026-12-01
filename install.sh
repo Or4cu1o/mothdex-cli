@@ -240,6 +240,17 @@ detect_profile() {
   fi
 }
 
+# The Ports folder of a muOS ROM folder: an existing one in any spelling (muOS ignores case, an ext4 card does not), so
+# no second folder is made next to it; Ports otherwise.
+muos_ports() {
+  if [ ! -d "$1/Ports" ]; then
+    for d in "$1"/[Pp][Oo][Rr][Tt][Ss]; do
+      if [ -d "$d" ]; then printf '%s' "$d"; return 0; fi
+    done
+  fi
+  printf '%s/Ports' "$1"
+}
+
 # Sets BIN_DIR and LAUNCHER_DIR ("" = no launcher) for PROFILE.
 resolve_profile_dirs() {
   home_bin=""
@@ -254,7 +265,7 @@ resolve_profile_dirs() {
     muos)
       BIN_DIR=/mnt/mmc/MUOS/application/Mothdex
       roms=$(muos_roms)
-      if [ -n "$roms" ]; then LAUNCHER_DIR="$roms/Ports"; fi
+      if [ -n "$roms" ]; then LAUNCHER_DIR=$(muos_ports "$roms"); fi
       ;;
     emudeck | retrodeck | generic) BIN_DIR=$home_bin ;;
     retrobat) die "RetroBat is a Windows profile: use install.ps1" ;;
@@ -294,24 +305,33 @@ dir_safe() {
   return 0
 }
 
-# Filesystems without Unix permission bits: every directory looks world-writable there.
+# Filesystems without Unix permission bits: every directory looks world-writable there. $2 lists the accepted types.
 fat_fs() {
-  case $(stat -f -c %T -- "$1" 2>/dev/null) in
-    exfat | vfat | msdos | ntfs | ntfs3 | fuseblk) return 0 ;;
-  esac
-  return 1
+  fstype=$(stat -f -c %T -- "$1" 2>/dev/null) || return 1
+  case " $2 " in *" $fstype "*) [ -n "$fstype" ] ;; *) return 1 ;; esac
 }
 
 # The FAT exception to the world-writable refusal (TH-31): an appliance share partition (Batocera, Recalbox, ROCKNIX,
 # muOS), as root, inside the profile's own tree, on a filesystem proven (not guessed from the mode) to have no
 # permission bits. Owner must still be root; symlinks are refused; unknown or failing detection keeps the refusal.
+# ROCKNIX and muOS must also be the running system (--profile alone is not enough), and only exFAT and FAT count there:
+# the NTFS family holds links, which a write by path would follow.
 fat_exception_ok() {
   [ "$(id -u)" -eq 0 ] || return 1
+  types="exfat vfat msdos ntfs ntfs3 fuseblk"
   case $PROFILE in
     batocera) roots=/userdata ;;
     recalbox) roots=/recalbox/share ;;
-    rocknix) roots=/storage ;;
-    muos) roots="/mnt/mmc /mnt/sdcard" ;;
+    rocknix)
+      os_release_has OS_NAME ROCKNIX || return 1
+      roots=/storage
+      types="exfat vfat msdos"
+      ;;
+    muos)
+      os_release_has ID muos || return 1
+      roots="/mnt/mmc /mnt/sdcard"
+      types="exfat vfat msdos"
+      ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ] || return 1
@@ -324,7 +344,7 @@ fat_exception_ok() {
   done
   [ "$inside" -eq 1 ] || return 1
   [ -n "$(find "$real" -maxdepth 0 -user 0 2>/dev/null)" ] || return 1
-  fat_fs "$real"
+  fat_fs "$real" "$types"
 }
 
 # dir_safe, or the exception above with a warning.
@@ -835,8 +855,8 @@ remove_launcher() {
 launcher_dirs() {
   [ -n "$LAUNCHER_DIR" ] && printf '%s\n' "$LAUNCHER_DIR"
   if [ "$PROFILE" = muos ]; then
-    for d in /mnt/sdcard/ROMS/Ports /mnt/mmc/ROMS/Ports; do
-      if [ "$d" != "$LAUNCHER_DIR" ]; then printf '%s\n' "$d"; fi
+    for d in /mnt/sdcard/ROMS/[Pp][Oo][Rr][Tt][Ss] /mnt/mmc/ROMS/[Pp][Oo][Rr][Tt][Ss]; do
+      if [ -d "$d" ] && [ "$d" != "$LAUNCHER_DIR" ]; then printf '%s\n' "$d"; fi
     done
   fi
 }
@@ -893,12 +913,32 @@ install_launcher() {
   esac
   mv -f "$tmpl" "$target"
   # muOS runs the file directly: where the mount does not give it the exec bit, a launcher would only be a dead entry
-  if [ "$PROFILE" = muos ] && [ ! -x "$target" ]; then
+  if [ "$PROFILE" = muos ] && { [ ! -x "$target" ] || on_noexec_mount "$LAUNCHER_DIR"; }; then
     rm -f "$target"
     warn "$target cannot be made executable on this card: launcher skipped"
     return 0
   fi
   launcher_done "$target"
+  if [ "$PROFILE" = muos ]; then remove_other_card_launchers; fi
+}
+
+# True when the mount holding folder $1 has the noexec option (root's -x test reads only the mode bits on busybox). An
+# unreadable mount table answers no.
+on_noexec_mount() {
+  real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
+  cat /proc/self/mountinfo 2>/dev/null | awk -v dir="$real/" '
+    { at = $5; if (at != "/") at = at "/"
+      if (index(dir, at) == 1 && length(at) >= best) { best = length(at); noexec = index("," $6 ",", ",noexec,") } }
+    END { exit !noexec }'
+}
+
+# The launcher an earlier install left on the other card (SD2 was added or removed since): marked ones only. Folders of
+# the same card are left alone: on exFAT another spelling is the folder just written.
+remove_other_card_launchers() {
+  for dir in $(launcher_dirs); do
+    case $dir in "${LAUNCHER_DIR%/*}"/*) continue ;; esac
+    remove_launcher_in "$dir" "the launcher is now in $LAUNCHER_DIR"
+  done
 }
 
 launcher_text() { printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BIN_DIR"; }

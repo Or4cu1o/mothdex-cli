@@ -10,4 +10,5 @@
 - T-138: the folders that never receive downloads now include `heroic`, `moonlight`, `mplayer`, `scripts`, `script`,
   `port`, `apps`, `app`, `external` and `external ports`, compared ignoring case, spaces, `-`, `_` and `+`. A
   `profile.folders` override or `-o` into one of them under a ROM root now needs another folder or
-  `--allow-executable`.
+  `--allow-executable`. An existing `profile.folders` override that uses one of the newly denied names is skipped with a
+  warning.

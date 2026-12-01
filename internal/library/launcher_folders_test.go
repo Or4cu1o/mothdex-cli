@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,14 @@ func TestDetectROCKNIXAndMuOS(t *testing.T) {
 	}
 }
 
+// profile show lists what to confirm with the folders of this system, not the templates of the profile.
+func TestUnverifiedItemsShowResolvedPaths(t *testing.T) {
+	info := detect(t, muosEnv("mnt/mmc/ROMS/.keep"), Config{})
+	if want := "launcher: /mnt/mmc/ROMS/Ports"; !slices.Contains(info.Unverified, want) {
+		t.Errorf("unverified %q, want %q", info.Unverified, want)
+	}
+}
+
 func TestLauncherFoldersUnderEveryScannedRoot(t *testing.T) {
 	envs := map[string]Env{"rocknix": rocknixEnv(), "muos": muosEnv("mnt/mmc/ROMS/.keep")}
 	wantRoots := map[string]string{
@@ -84,6 +93,25 @@ func TestLauncherFoldersUnderEveryScannedRoot(t *testing.T) {
 			if p.IsLauncherPath(root) || p.IsLauncherPath(root+"/snes/apps") {
 				t.Errorf("%s: only a folder directly under %q is a launcher folder", id, root)
 			}
+		}
+	}
+}
+
+// A profile.rom_root of the user's is a scanned root too: the list applies under it in every spelling.
+func TestLauncherFoldersUnderTheUsersROMRoot(t *testing.T) {
+	for id, env := range map[string]Env{"rocknix": rocknixEnv(), "muos": muosEnv("mnt/mmc/ROMS/.keep")} {
+		info := detect(t, env, Config{ROMRoot: "/media/x"})
+		if info.RomRoot != "/media/x" {
+			t.Fatalf("%s: root %q", id, info.RomRoot)
+		}
+		own := info.Profile.ScannedRoots()[0]
+		for _, path := range []string{"/media/x/Apps", "/media/x/Ports", "/media/x/External - Ports", "/media/x/external-ports", "/media/x/external-ports/sub", own + "/apps"} {
+			if !info.Profile.IsLauncherPath(path) {
+				t.Errorf("%s: %s must be a launcher path", id, path)
+			}
+		}
+		if info.Profile.IsLauncherPath("/media/x/apps2") {
+			t.Errorf("%s: a near name must pass", id)
 		}
 	}
 }

@@ -95,7 +95,8 @@ while a per-profile list could miss a rename.
 - **Scanned roots (T-138b).** A path is a launcher path when it is, or lies inside, `<scanned root>/<name>` for any
   listed name. The check covers every scanned root of the profile, not only the matched ROM root. A new optional
   field, `roms.scanned_roots` (absolute paths, additive to `schema: 1`), lists them; it defaults to `[roms.root]`, and `roms.root` is **always** included, even when a
-  profile or a user override sets the list without it (T-138c).
+  profile or a user override sets the list without it (T-138c). An accepted `profile.rom_root` is scanned as well
+  (T-138b).
   - `rocknix`: `/storage/roms`, `/storage/games-internal/roms`, `/storage/games-external/roms` (the bind or overlay
     sources, T-136 R10).
   - `muos`: `/mnt/usb/ROMS`, `/mnt/sdcard/ROMS`, `/mnt/mmc/ROMS` (the union, T-136 M9), plus `/mnt/union/ROMS` ⚠.
@@ -182,7 +183,9 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
   process or SMB client that can write there can replace the binary. A failed detection keeps the refusal.
   - **T-138a: the FAT-family exception also covers `rocknix` (dir inside `/storage`) and `muos` (dir inside
     `/mnt/mmc` or `/mnt/sdcard`)**, with the same conditions (root, not a symlink, owned by root, `stat -f` type in
-    the list). On muOS's ext4 cards and on ROCKNIX's ext4 `/storage`, the normal rule applies, except for the named
+    the list). **T-138b:** for these two profiles the system itself must match (`OS_NAME=ROCKNIX`, `ID=muos`) and the
+    type must be `exfat`, `vfat` or `msdos`: the NTFS family holds symbolic links, which the write by path of this
+    exception would follow. On muOS's ext4 cards and on ROCKNIX's ext4 `/storage`, the normal rule applies, except for the named
     firmware directory below.
   - **Named firmware directory (T-138a, T-138b).** A world-writable launcher dir is accepted only when **all** of
     these hold:
@@ -234,7 +237,8 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     exposes `roms` writable by default is not verified (beta item B26). The binaries stay safe because `bin_dir` is not
     world-writable. On the FAT-family cards of `rocknix` and `muos`, the FAT warning applies. A muOS launcher **must**
     be executable: after writing, the installer checks `[ -x ]`, and when the exec bit does not stick (exFAT mount
-    mask) it removes the file and skips the launcher with a warning.
+    mask), or the card is mounted `noexec` (T-138b), it removes the file and skips the launcher with a warning. After
+    writing a muOS launcher, a marked regular launcher on the other card is removed (T-138b).
 
 ## 5. Folder map (Mothdex id → frontend folder)
 
