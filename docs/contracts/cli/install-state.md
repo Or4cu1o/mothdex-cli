@@ -117,8 +117,9 @@ Removing a field or changing its meaning bumps the version.
   link's ID. It never changes `dir`, `alias`, `alias_kind`, `path_*`, `profile` or `launcher`.
 - **Writing is atomic.** The writer creates a temporary file in the same folder with `O_EXCL`, then renames it over
   the old one (`os.Rename`; `[IO.File]::Replace` or `Move-Item -Force` on Windows). It refuses when
-  `.mothdex-install.json` is a link or a reparse point. The file mode is `0644`, asked at creation and applied again only
-  through the open file, never in a folder without permission bits (T-141). On Windows it inherits the folder ACL. Folder permissions are the installer's job (TH-31): the file holds no secret.
+  `.mothdex-install.json` is a link or a reparse point. The file mode is `0644`, asked at creation and applied again
+  only through the open file, never in a folder without permission bits (T-141). On Windows it inherits the folder
+  ACL. Folder permissions are the installer's job (TH-31): the file holds no secret.
 - **If the write fails,** the installer warns `mothdex upgrade will not be available for this install` and still
   exits 0. The install itself is complete.
   - **No unrecorded alias** (T-124). The installer then removes the alias that this run created, only if it is still
