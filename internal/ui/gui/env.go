@@ -30,6 +30,7 @@ type Service interface {
 	ConfigSchema() []app.SettingSpec
 	ConfigSet(key, value string) error
 	ConfigReset(key string) error
+	ReloadConfig(context.Context) (app.ReloadResult, error)
 	CacheStats() (app.CacheStats, error)
 	CacheClear(ns ...string) error
 	Jobs() []app.JobSnapshot

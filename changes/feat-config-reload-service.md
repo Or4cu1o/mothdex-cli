@@ -6,3 +6,5 @@
 ### Fixed
 
 - T-139b: Honor startup download retry, timeout and file-size settings when building downloaders.
+
+- T-139c: Reload saved settings in the Shell, TUI and GUI, and distinguish a saved value whose reload failed.

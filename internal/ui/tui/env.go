@@ -39,6 +39,7 @@ type service interface {
 	ConfigList() ([]app.Setting, error)
 	ConfigSet(key, value string) error
 	ConfigReset(key string) error
+	ReloadConfig(context.Context) (app.ReloadResult, error)
 	CacheStats() (app.CacheStats, error)
 	CacheClear(ns ...string) error
 	ActiveProfile() app.ProfileInfo

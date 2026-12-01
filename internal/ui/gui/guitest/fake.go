@@ -427,3 +427,9 @@ func (f *Fake) ExitCalls() []string {
 	}
 	return out
 }
+
+// ReloadConfig is a no-op: this fake applies saves immediately. Tests of deferred
+// application override it with a save-only service.
+func (f *Fake) ReloadConfig(context.Context) (app.ReloadResult, error) {
+	return app.ReloadResult{}, nil
+}

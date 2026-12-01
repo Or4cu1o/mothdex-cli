@@ -577,3 +577,7 @@ func TestProfileStorageWarningUsesTheSelectedLocale(t *testing.T) {
 		}
 	}
 }
+
+func (f *fake) ReloadConfig(context.Context) (app.ReloadResult, error) {
+	return app.ReloadResult{}, nil
+}

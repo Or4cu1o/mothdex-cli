@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/Or4cu1o/mothdex-cli/internal/config"
 	"github.com/Or4cu1o/mothdex-cli/internal/proxy"
+	"github.com/Or4cu1o/mothdex-cli/internal/testutil/fakeproxy"
 )
 
 type reloadFile struct {
@@ -230,10 +233,39 @@ func TestReloadOverwriteRequiresStartupForce(t *testing.T) {
 
 // Regression: these startup limits previously disappeared between compose and proxy.New.
 func TestStartupDownloadFileSizeIsHonored(t *testing.T) {
-	r := newDLRig(t, DownloadConfig{MaxFileSize: 1024})
-	batch := r.run(t, "game")
-	if batch.Failed != 1 || len(batch.Jobs) != 1 || batch.Jobs[0].Err == nil || batch.Jobs[0].Err.Code != string(proxy.CodeSizeMismatch) {
-		t.Fatalf("startup max file size ignored: %+v", batch)
+	for _, snapshot := range []bool{false, true} {
+		t.Run(map[bool]string{false: "env", true: "startup snapshot"}[snapshot], func(t *testing.T) {
+			dc := DownloadConfig{MaxFileSize: 1024, MaxAttempts: 2}
+			var options []func(*Options)
+			if snapshot {
+				file := filepath.Join(t.TempDir(), "config.yaml")
+				if err := os.WriteFile(file, []byte("download:\n  max_file_size: 1KiB\n  max_attempts: 2\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				initial, err := config.Load(config.Options{File: file})
+				if err != nil {
+					t.Fatal(err)
+				}
+				dc = DownloadConfig{MaxFileSize: 4096, MaxAttempts: 5}
+				options = append(options, func(o *Options) { o.Config = ConfigSource{File: file, Initial: &initial} })
+			}
+			r := newDLRigEnv(t, dc, nil, options...)
+			// A retryable server error exercises max_attempts; 404 has its own budget.
+			r.srv.Script("/f/missing", fakeproxy.ServerError(503))
+			batch := r.run(t, "game", "bad")
+			if batch.Failed != 2 || len(batch.Jobs) != 2 {
+				t.Fatalf("startup limits ignored: %+v", batch)
+			}
+			for _, job := range batch.Jobs {
+				wantCode, wantAttempts := string(proxy.CodeSizeMismatch), 0
+				if job.Slug == "bad" {
+					wantCode, wantAttempts = string(proxy.CodeUpstream), 2
+				}
+				if job.Err == nil || job.Err.Code != wantCode || job.Attempt != wantAttempts {
+					t.Fatalf("%s: %+v, want %s after %d attempts", job.Slug, job, wantCode, wantAttempts)
+				}
+			}
+		})
 	}
 }
 
