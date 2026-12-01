@@ -75,7 +75,8 @@ the file together; `assets_test.go` fails if they disagree.
 - Original project-owned art (D30), shipped under the licence of the repository: no notice in `THIRD_PARTY/`.
 - 2,952 bytes, SHA-256 `bd1490143fb237980f836264eda034972a80d2717ee9893346034bcaaf2a76a1`.
 - It is the icon of `mothdex-gui.exe` in Explorer. It is not embedded by `go:embed`: `scripts/gen-winres` turns it into a
-  Windows resource object before the release builds, and its test checks this pin.
+  Windows resource object before the release builds. `scripts/gen-winres` holds this pin too and refuses any other file,
+  both when it writes the object and when it verifies an executable.
 
 ## `mothdex-icon-256.png`
 

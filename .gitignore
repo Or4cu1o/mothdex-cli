@@ -9,7 +9,7 @@ dist-installers/
 /mothdex-gui
 *.exe
 # Windows resource object, generated before the release builds (scripts/gen-winres)
-*.syso
+/cmd/mothdex-gui/rsrc_windows_amd64.syso
 *.test
 *.out
 coverage.*

@@ -5,17 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 )
 
-const (
-	committedIcon = "../../" + iconPath
-	// The pin of internal/ui/gui/assets/PINS.md: the icon must be exactly the reviewed one.
-	committedIconSHA = "bd1490143fb237980f836264eda034972a80d2717ee9893346034bcaaf2a76a1"
-)
+const committedIcon = "../../" + iconPath
 
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
@@ -36,9 +36,8 @@ func committedImages(t *testing.T) []iconImage {
 }
 
 func TestTheCommittedIconMatchesItsPinAndSource(t *testing.T) {
-	raw := readFile(t, committedIcon)
-	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != committedIconSHA {
-		t.Errorf("%s: sha256 %x, pinned %s", iconPath, sum, committedIconSHA)
+	if sum := sha256.Sum256(readFile(t, committedIcon)); hex.EncodeToString(sum[:]) != iconSHA256 {
+		t.Errorf("%s: sha256 %x, pinned %s", iconPath, sum, iconSHA256)
 	}
 	images := committedImages(t)
 	if len(images) != 4 {
@@ -50,12 +49,72 @@ func TestTheCommittedIconMatchesItsPinAndSource(t *testing.T) {
 	}
 }
 
+// goVersion is the go line of the repository's go.mod, so the probe module never asks for an older language version
+// than the code it stands in for.
+func goVersion(t *testing.T) string {
+	t.Helper()
+	match := regexp.MustCompile(`(?m)^go (\S+)$`).FindSubmatch(readFile(t, "../../go.mod"))
+	if match == nil {
+		t.Fatal("go.mod has no go line")
+	}
+	return string(match[1])
+}
+
+// Writing and verifying both refuse an icon that is not the pinned one.
+func TestRunRefusesAnUnpinnedIcon(t *testing.T) {
+	pinned := readFile(t, committedIcon)
+	changed := bytes.Clone(pinned)
+	changed[len(changed)-1] ^= 1 // still a well formed .ico
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(iconPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(icon []byte) {
+		if err := os.WriteFile(iconPath, icon, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(changed)
+	for _, exe := range []string{"", "any.exe"} {
+		if err := run(exe); err == nil || !strings.Contains(err.Error(), "pinned") {
+			t.Errorf("run(%q) with a changed icon: %v, want the pin refusal", exe, err)
+		}
+	}
+	if _, err := os.Stat(sysoPath); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a .syso was written from a changed icon: %v", err)
+	}
+	write(pinned)
+	if err := run(""); err != nil {
+		t.Fatalf("the pinned icon: %v", err)
+	}
+	if len(readFile(t, sysoPath)) == 0 {
+		t.Error("empty .syso")
+	}
+}
+
+func TestBuildSysoRejectsUnorderedResources(t *testing.T) {
+	r := func(typeID, id uint16) resource { return resource{typeID: typeID, id: id, data: []byte{1}} }
+	for name, resources := range map[string][]resource{
+		"types out of order": {r(rtGroupIcon, 1), r(rtIcon, 1)},
+		"ids out of order":   {r(rtIcon, 2), r(rtIcon, 1)},
+		"repeated":           {r(rtIcon, 1), r(rtIcon, 1)},
+		"type seen again":    {r(rtIcon, 1), r(rtGroupIcon, 1), r(rtIcon, 2)},
+	} {
+		if _, err := buildSyso(resources); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := buildSyso([]resource{r(rtIcon, 1), r(rtIcon, 2), r(rtGroupIcon, 1)}); err != nil {
+		t.Errorf("ordered resources: %v", err)
+	}
+}
+
 // buildWindowsProgram links a minimal windows/amd64 program, with the .syso in its package directory when given.
 func buildWindowsProgram(t *testing.T, syso []byte) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string][]byte{
-		"go.mod":  []byte("module winresprobe\n\ngo 1.24\n"),
+		"go.mod":  []byte("module winresprobe\n\ngo " + goVersion(t) + "\n"),
 		"main.go": []byte("package main\n\nfunc main() {}\n"),
 	}
 	if syso != nil {
@@ -78,8 +137,15 @@ func buildWindowsProgram(t *testing.T, syso []byte) string {
 
 func TestTheLinkedExecutableCarriesExactlyTheIcon(t *testing.T) {
 	want := iconResources(committedImages(t))
-	syso := buildSyso(want)
-	if !bytes.Equal(syso, buildSyso(want)) {
+	build := func() []byte {
+		syso, err := buildSyso(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return syso
+	}
+	syso := build()
+	if !bytes.Equal(syso, build()) {
 		t.Fatal("the .syso is not deterministic")
 	}
 
