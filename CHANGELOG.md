@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- T-135: `mothdex-gui.exe` shows the Mothdex icon in Windows Explorer (#132). The release build embeds it as a Windows
+  resource, and the release check fails if the executable does not carry the committed icon.
+- T-139b: Add explicit service configuration reloads with atomic settings snapshots, live and idle application,
+  restart and override reporting, and computed pending settings. Configuration setters remain save-only.
+- T-139e: **Reload configuration** in the TUI Settings (row or `r`) and the GUI Settings reads the file again and lists
+  what applied now, what applies when the queue is empty, what applies on next start and what the environment or a
+  flag overrides; a refused file shows the error and its hint, and the running values stay (cli#121).
+- T-137 (#117): `--events` streams schema v1 NDJSON for search and download, including progress,
+  per-job results, warnings and the terminal JSON result; closed output pipes cancel with exit 130.
+- T-138: ROCKNIX and muOS profiles and installer support (#115). Both are unconfirmed: built from the systems'
+  sources, not tried on a device. On ROCKNIX the installer writes the Port into `/storage/roms/ports`, which the system
+  keeps world-writable, only as root and after its checks pass, and warns that whoever can write there can replace it.
+- T-138: the profile field `roms.scanned_roots` lists further ROM roots where launcher folders are refused.
+
+### Changed
+
+- T-133b: `charm.land/bubbletea/v2` v2.1.2 to v2.2.0 and `charmbracelet/x/ansi` v0.11.10 to v0.12.0 (#127). From
+  upstream's fixes: if a write to the terminal failed, the TUI now reports it when it ends and exits with code 1
+  (before: code 0, no message), and a quit shortly after a terminal query may wait up to half a second for the reply.
+  `--help` output is unchanged.
+- T-139e: Settings in the TUI and the GUI marks a value that still waits as pending and says when it applies, in place
+  of the old "applies on next start" notes. The language, the color, the link preference and the other live settings
+  apply in the running session.
+- T-138: the folders that never receive downloads now include `heroic`, `moonlight`, `mplayer`, `scripts`, `script`,
+  `port`, `apps`, `app`, `external` and `external ports`, compared ignoring case, spaces, `-`, `_` and `+`. A
+  `profile.folders` override or `-o` into one of them under a ROM root now needs another folder or
+  `--allow-executable`. An existing `profile.folders` override that uses one of the newly denied names is skipped with a
+  warning.
+- T-134: `mothdex-gui` wakes up much less while idle on Linux handhelds and with video drivers that cannot block
+  (cli#125), where SDL2 was polling every millisecond: KMSDRM, offscreen and dummy, and x11 or wayland with a game
+  pad open. It now looks for events every 16 ms while in use and every 50 ms after 5 seconds without one, so the
+  first press after a pause can wait up to 50 ms. Windows is unchanged.
+
+### Fixed
+
+- T-139b: Honor startup download retry, timeout and file-size settings when building downloaders.
+- T-139c: Reload saved settings in the Shell, TUI and GUI, and distinguish a saved value whose reload failed.
+- T-139e: the GUI reloads with the session context, and takes changes to the preferred formats and sources without a
+  restart.
+- T-137b: invalid boolean values for `--events` and `--json` still produce machine-readable usage errors;
+  event headers begin with schema version, sequence, timestamp and type. Completed-job bursts reuse a history
+  read while keeping each `job_end` immediate.
+- T-137c: `--json` applies to every flag error, including when the invalid flag comes before `--json`
+  on the command line.
+- T-142: `mothdex-gui` no longer exits with a panic when it asks for the cover of an entry that has none (no cover in
+  the catalog, or a cover that could not be fetched); the placeholder is shown.
+- T-139f: in the TUI, the answer of **Reload configuration** no longer closes an editor or a question opened while it
+  was on its way; a toast says the result instead, as in the GUI.
+- T-139f: while a setting is pending, jobs that end together make the TUI read the settings once, after the last one,
+  instead of once for each.
+
+### Security
+
+- T-135e: the release build refuses a Windows icon whose SHA-256 differs from the pinned one, both when it generates
+  the resource and when it verifies `mothdex-gui.exe`.
+- T-140: hardening of `install.sh` on share partitions without file permissions (exFAT, FAT, NTFS): files are written
+  there under random temporary names, never overwriting what already holds the name, and renamed into place. On a
+  system without a working `mv -T` or `/dev/urandom` such a folder is now refused with the reason. Nothing is
+  chmodded there (the mount gives the mode). A share whose mount does not make new files executable is handled as
+  before: the default folder falls back to `$HOME/.local/bin`, and a `--bin-dir` is refused, now with the reason. On muOS, a `Ports`
+  folder that is a symbolic link is no longer searched for old launchers.
+- T-141: hardened the file writes of `mothdex upgrade`. Notices are written with their final mode: any mode is applied
+  through the open file, never by path, and no mode is changed on file systems without permission bits. Writes and
+  moves stay inside the install folder.
+
 ## [0.2.1] - 2026-11-30
 
 ### Changed
