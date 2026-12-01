@@ -185,8 +185,9 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
   - **T-138a: the FAT-family exception also covers `rocknix` (dir inside `/storage`) and `muos` (dir inside
     `/mnt/mmc` or `/mnt/sdcard`)**, with the same conditions (root, not a symlink, owned by root, `stat -f` type in
     the list). **T-138b:** for these two profiles the system itself must match (`OS_NAME=ROCKNIX`, `ID=muos`) and the
-    type must be `exfat`, `vfat` or `msdos`: the NTFS family holds symbolic links, which the write by path of this
-    exception would follow. On muOS's ext4 cards and on ROCKNIX's ext4 `/storage`, the normal rule applies, except for the named
+    type must be `exfat`, `vfat` or `msdos`. Excluding the NTFS family on these two newer profiles is a decision to stay
+    strict. That family holds symbolic links, and the T-140 write procedure below makes a write there safe, but no
+    device report needs NTFS here. On muOS's ext4 cards and on ROCKNIX's ext4 `/storage`, the normal rule applies, except for the named
     firmware directory below.
   - **Named firmware directory (T-138a, T-138b).** A world-writable launcher dir is accepted only when **all** of
     these hold:
