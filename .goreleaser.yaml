@@ -16,6 +16,9 @@ before:
     # The installers published as release assets, stamped with this version (T-110 TM-5, ADR-0003). The workflow copies
     # them into dist after the build.
     - scripts/stamp-installers.sh {{ .Version }} dist-installers
+    # The icon of mothdex-gui.exe in Explorer: a .syso the linker picks up for windows/amd64, generated here from the
+    # committed .ico by standard-library code of this repository (no external tool).
+    - go run ./scripts/gen-winres
 
 builds:
   - id: mothdex

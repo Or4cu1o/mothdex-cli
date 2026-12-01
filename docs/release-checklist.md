@@ -76,6 +76,8 @@ The 33 assets are 9 CLI archives, 5 GUI archives, 14 SBOMs, `install.sh`, `insta
    - CLI: `mothdex` (`mothdex.exe`), `LICENSE`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY/go-modules-mothdex.txt`.
    - GUI: `mothdex-gui` (`mothdex-gui.exe` and `SDL2.dll` on Windows), `LICENSE`, `README.md`, `CHANGELOG.md` and the
      files of `THIRD_PARTY/` in the repository at the tag.
+   `mothdex-gui.exe` carries the icon: from a checkout of the tag, `go run ./scripts/gen-winres -verify <path to the exe>`
+   prints nothing. On Windows, Explorer shows the moth on the extracted file.
 6. **Binary:** the `linux_amd64` CLI prints `mothdex X.Y.Z (commit <7 chars of SHA>, <commit date>)` for `--version`.
 7. **Installers:** each published copy names this release (`STAMPED_VERSION="X.Y.Z"` in `install.sh`,
    `$StampedVersion = 'X.Y.Z'` in `install.ps1`, `releases/download/vX.Y.Z/install.ps1` in `install.cmd`). Then, from
