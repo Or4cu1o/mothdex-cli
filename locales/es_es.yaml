@@ -104,6 +104,7 @@ errors:
     message: 'No hay pantalla donde abrir la ventana.'
     hint: 'Ábrelo desde tu frontend o una sesión gráfica, pasa --driver, o usa "mothdex tui".'
 ui:
+  config_saved_reload_failed: 'Guardado, pero no se pudo recargar la configuración: {message}'
   logs:
     code: 'código'
     log: 'registro'
