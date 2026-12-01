@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// madeAs has nothing to compare on Windows: modes are synthetic and the folder ACL is checked by trustedDir.
+func madeAs(_ os.FileInfo, _ os.FileMode, _ bool) bool { return true }
 func isReparse(st os.FileInfo) bool {
 	a, ok := st.Sys().(*syscall.Win32FileAttributeData)
 	return ok && a.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0
@@ -85,7 +87,7 @@ func lockFile(dir string, create bool) (func(), error) {
 	return func() { _ = windows.UnlockFileEx(h, 0, 1, 0, &ov); _ = windows.CloseHandle(h) }, nil
 }
 func backup(path string) error              { return os.Rename(path, path+".old") }
-func replaceFile(staged, path string) error { return os.Rename(staged, path) }
+func replaceFile(staged, path string) error { return renameWithin(filepath.Dir(path), staged, path) }
 func restore(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		if _, e := regular(path + ".failed"); e == nil {

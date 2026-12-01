@@ -143,6 +143,24 @@ from §6.
    - Downloads follow the T-27 size rules: a `Content-Length` that disagrees with the bytes received is
      `size_mismatch`.
    - Staged files are created with `O_EXCL` under unique names and `fsync`ed.
+   - **How files are written (T-141).**
+     - Every file is created exclusively, with its final mode asked at creation.
+     - A mode is applied again only through the open descriptor, never by path. It is never applied in a folder
+       without permission bits (`exfat`, FAT, NTFS family; profiles.md §4), where the mode asked at creation is all
+       there is. **Windows exception:** before deleting old notices, the updater clears their read-only attribute by
+       name, resolved beneath the `os.Root` of the notices' parent folder.
+     - Creating, renaming and deleting inside `<dir>` resolve their names beneath an `os.Root` of `<dir>`. So a
+       staging folder replaced by a link does not send a write, a move or a deletion elsewhere through that link.
+     - The backup copy (step 5, no hardlinks) opens the source with `O_NOFOLLOW` and accepts only a regular file.
+     - *Residual (accepted, as for the installer in profiles.md §4, T-140):* in a folder others can write, such a
+       writer can replace a staged or installed binary by path before the updater runs it for its check (step 3 and
+       the post-swap check). Links that stay inside `<dir>` are still followed by `os.Root`. Some steps still work by
+       path in `<dir>`, all with exclusive creation where they create: the temporary file of the install state and of
+       other JSON files, the `.old` backup copy, and a few direct-child renames and removals by name. These were
+       reviewed by reading only.
+     - *Known limit:* the path of `<dir>` itself is resolved again, following links, at each step that opens it. The
+       guarantees above hold beneath `<dir>`, not for the way to it. The installer's folder checks (TH-31) are what
+       keep that path trusted.
    - Extract only the exact root members of release-artifacts.md §1 that the install needs (IC-4). Regular files only:
      a link, a path, an extra member or a duplicate name is `integrity`. A member that decompresses past 128 MiB is
      `size_mismatch`. Forward compatibility (Crivo M3, agreed with Regente):
@@ -176,7 +194,9 @@ only a warning.
 - **Nothing else.** `LICENSE` and the files of `THIRD_PARTY/` are never written at the root of `dir`, which may be a
   shared `~/.local/bin`.
 - **How, the installers' rule (agreed with Guindaste).**
-  1. Build the complete set in a private folder, `<dir>/.mothdex-licenses.new.<id>`.
+  1. Build the complete set in a new folder, `<dir>/.mothdex-licenses.new.<id>`. It is created `0700`, and set to
+     `0755` through its descriptor once complete. In a folder without permission bits it is created `0755` and never
+     chmodded (T-141). Files are created `0644` (read-only on Windows).
   2. Check the existing `mothdex-licenses` before removing anything. If it is a link or a reparse point, or holds any
      file outside the known names, leave the whole folder untouched, with a warning.
   3. Otherwise replace it with a rename.

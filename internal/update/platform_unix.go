@@ -10,14 +10,18 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
-
-	mlog "github.com/Or4cu1o/mothdex-cli/internal/log"
 )
 
-var permissionless = mlog.Permissionless
 var effectiveUID = os.Geteuid
+var hardLink = os.Link
 
 func isReparse(_ os.FileInfo) bool { return false }
+
+// madeAs says whether a folder has the owner and, where modes exist, the mode of one this process just made.
+func madeAs(st os.FileInfo, mode os.FileMode, noModes bool) bool {
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	return ok && int64(sys.Uid) == int64(effectiveUID()) && (noModes || st.Mode().Perm() == mode)
+}
 func trustedDir(dir string) (string, error) {
 	st, err := os.Lstat(dir)
 	if err != nil {
@@ -69,10 +73,11 @@ func lockFile(dir string, create bool) (func(), error) {
 	return func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = f.Close() }, nil
 }
 func backup(path string) error {
-	if err := os.Link(path, path+".old"); err == nil {
+	if err := hardLink(path, path+".old"); err == nil {
 		return nil
 	}
-	source, err := os.Open(path) //nolint:gosec // fixed installed binary checked by regular() before backup.
+	// O_NOFOLLOW: the source must be the file itself, as regular() checked.
+	source, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0) //nolint:gosec // fixed installed binary name.
 	if err != nil {
 		return err
 	}
@@ -80,6 +85,9 @@ func backup(path string) error {
 	st, err := source.Stat()
 	if err != nil {
 		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("unsafe backup source")
 	}
 	dest, err := os.OpenFile(path+".old", os.O_CREATE|os.O_EXCL|os.O_WRONLY, st.Mode().Perm()) //nolint:gosec // fixed backup name, exclusive creation.
 	if err != nil {
@@ -98,7 +106,7 @@ func backup(path string) error {
 	}
 	return err
 }
-func replaceFile(staged, path string) error { return os.Rename(staged, path) }
+func replaceFile(staged, path string) error { return renameWithin(filepath.Dir(path), staged, path) }
 func restore(path string) error             { return os.Rename(path+".old", path) }
 
 func aliasFileID(_ string) (string, error) { return "", nil }

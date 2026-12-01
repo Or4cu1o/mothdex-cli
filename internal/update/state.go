@@ -257,12 +257,16 @@ func atomicJSON(path string, v any, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".mothdex-json-")
+	dir := filepath.Dir(path)
+	f, err := createTemp(dir, ".mothdex-json-", mode)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
-	if err = f.Chmod(mode); err == nil {
+	if !permissionless(dir) {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
 		_, err = f.Write(append(b, '\n'))
 	}
 	if err == nil {
