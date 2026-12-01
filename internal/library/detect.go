@@ -227,6 +227,7 @@ func (d detector) rootAndWarning(p Profile, res probeResult) (root, warn string)
 	launcherDir, _ := v.expand(p.Launcher.Dir)
 	probe := p
 	probe.Launcher.Dir, probe.ownRoot = launcherDir, own
+	probe.Roms.ScannedRoots, _ = expandRoots(v, p, nil) // build reports the warnings
 	if probe.IsLauncherPath(d.cfg.ROMRoot) {
 		return own, fmt.Sprintf("profile.rom_root %q is a launcher folder: ignored", d.cfg.ROMRoot)
 	}
@@ -260,6 +261,7 @@ func (d detector) build(p Profile, source string, res probeResult, warns []strin
 	resolved.ownRoot, _ = d.ownRoot(p, res)
 	resolved.BinDir.Path, warns = expandOrWarn(v, p.BinDir.Path, "bin_dir", p.ID, warns)
 	resolved.Launcher.Dir, warns = expandOrWarn(v, p.Launcher.Dir, "launcher.dir", p.ID, warns)
+	resolved.Roms.ScannedRoots, warns = expandRoots(v, p, warns)
 	resolved.Roms.Folders, warns = d.mergeFolders(p, resolved.Launcher.Dir, warns)
 	if d.cfg.RefreshOff {
 		resolved.Hook = Hook{Kind: RefreshNone}
@@ -284,6 +286,19 @@ func expandOrWarn(v values, raw, field, id string, warns []string) (string, []st
 	out, err := v.expand(raw)
 	if err != nil {
 		return "", append(warns, fmt.Sprintf("profile %s: %s could not be resolved (%v)", id, field, err))
+	}
+	return out, warns
+}
+
+// expandRoots expands roms.scanned_roots, dropping (with a warning) the ones that cannot be resolved.
+func expandRoots(v values, p Profile, warns []string) ([]string, []string) {
+	var out []string
+	for _, raw := range p.Roms.ScannedRoots {
+		var root string
+		root, warns = expandOrWarn(v, raw, "roms.scanned_roots", p.ID, warns)
+		if root != "" {
+			out = append(out, root)
+		}
 	}
 	return out, warns
 }

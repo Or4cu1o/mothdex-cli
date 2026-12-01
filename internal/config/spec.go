@@ -226,11 +226,37 @@ func freeItem(s string) (string, error) {
 // Platform ids follow downloader.md section 6.2.
 var platformIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// launcherFolders are frontend script folders a download must never land in (profiles.md CR-3).
-var launcherFolders = []string{"ports", "ports_scripts", "windows"}
+// launcherFolders are frontend script folders a download must never land in (profiles.md §2, CR-3). One list for
+// every profile: a refusal costs only an --allow-executable, while a per-profile list could miss a rename.
+var launcherFolders = []string{
+	"ports", "ports_scripts", "windows",
+	"heroic", "moonlight", "mplayer", // ROCKNIX runs .sh from them
+	// muOS assigns them to "External - Ports", which runs the files
+	"scripts", "script", "port", "externalports", "externalport", "external", "apps", "app",
+}
 
 // LauncherFolders returns the frontend script folders that never receive downloads (a copy).
 func LauncherFolders() []string { return append([]string(nil), launcherFolders...) }
+
+var separatorStripper = strings.NewReplacer(" ", "", "-", "", "_", "", "+", "")
+
+// FolderKey is the form in which folder names are compared with launcher folders: muOS's own normalization (lower
+// case, then " -_+" removed) followed by upper casing, which folds look-alikes such as portſ (long s) and wındows
+// (dotless i).
+func FolderKey(name string) string {
+	return strings.ToUpper(separatorStripper.Replace(strings.ToLower(name)))
+}
+
+// IsLauncherFolder reports whether name is one of the LauncherFolders in any spelling FolderKey treats as equal.
+func IsLauncherFolder(name string) bool {
+	key := FolderKey(name)
+	for _, l := range launcherFolders {
+		if key == FolderKey(l) {
+			return true
+		}
+	}
+	return false
+}
 
 // folderPattern is an allowlist: letters, digits and a few separators. It excludes path
 // separators, ":" (drive and stream syntax) and control characters.
@@ -251,12 +277,8 @@ func ValidateFolderName(s string) error {
 	if deviceName.MatchString(strings.TrimSpace(base)) {
 		return fmt.Errorf("%q is a reserved device name", s)
 	}
-	upper := strings.ToUpper(s)
-	for _, l := range launcherFolders {
-		// EqualFold and ToUpper both catch look-alikes such as portſ (long s) and wındows (dotless i).
-		if lower == l || strings.EqualFold(s, l) || upper == strings.ToUpper(l) {
-			return fmt.Errorf("%q is a launcher folder and cannot receive downloads", s)
-		}
+	if IsLauncherFolder(s) {
+		return fmt.Errorf("%q is a launcher folder and cannot receive downloads", s)
 	}
 	return nil
 }

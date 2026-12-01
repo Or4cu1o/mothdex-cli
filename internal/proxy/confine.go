@@ -20,6 +20,10 @@ type Confiner struct {
 	// ports, ports_scripts and windows folders under the profile's ROM root). They are resolved
 	// through the OS here, so a link on either side cannot hide a launcher folder.
 	LauncherPaths []string
+	// ScannedRoots are the folders the frontend lists ROM folders from (library.Profile.ScannedRoots). Each is
+	// resolved through the OS, and a destination resolved inside one is asked to IsLauncher in the root's own
+	// spelling, so every spelling of a launcher folder is refused also when the root is reached through a link.
+	ScannedRoots []string
 	// AllowExecutable is the --allow-executable flag: it lifts the launcher-folder refusal.
 	AllowExecutable bool
 }
@@ -49,7 +53,7 @@ func (c *Confiner) Resolve(destdir string) (string, error) {
 	// The profile paths are lexical, as configured; a link anywhere (snes to ports, or a parent
 	// of the root such as /roms to /storage/roms) makes the resolved path look different. So the
 	// resolved location is also checked in the root's own spelling and as resolved.
-	if c.launcher(real) || c.launcher(filepath.Join(c.FS.Dir(), realRel)) || c.inLauncherPath(real) {
+	if c.launcher(real) || c.launcher(filepath.Join(c.FS.Dir(), realRel)) || c.inLauncherPath(real) || c.inScannedRoot(real) {
 		return "", launcherRefused()
 	}
 	return filepath.ToSlash(rel), nil
@@ -92,6 +96,20 @@ func (c *Confiner) inLauncherPath(real string) bool {
 			if _, ok := within(resolved, real); ok {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// inScannedRoot reports whether real, seen from the resolved form of one of the ScannedRoots, is a launcher path.
+func (c *Confiner) inScannedRoot(real string) bool {
+	for _, root := range c.ScannedRoots {
+		resolved, err := finalPath(root)
+		if err != nil {
+			continue // a root that does not exist holds nothing
+		}
+		if rel, ok := within(resolved, real); ok && c.launcher(filepath.Join(root, rel)) {
+			return true
 		}
 	}
 	return false

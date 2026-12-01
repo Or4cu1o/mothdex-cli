@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,6 +59,9 @@ type Roms struct {
 	Layout          string            `yaml:"layout"`
 	Unmapped        string            `yaml:"unmapped"`
 	Folders         map[string]string `yaml:"folders"` // Mothdex platform id -> folder
+	// ScannedRoots are further folders the frontend lists ROM folders from (bind or union sources). Launcher folders
+	// are refused under each of them; Root is always checked too, listed here or not.
+	ScannedRoots []string `yaml:"scanned_roots"`
 }
 
 // BinDir is the persistent directory for the installer.
@@ -172,7 +176,12 @@ func (p Profile) validatePaths() error {
 	if !oneOf(p.Launcher.Kind, "sh", "bat", "none", "") {
 		return errors.New("launcher.kind must be sh, bat or none")
 	}
-	for _, path := range []string{p.Roms.Root, p.BinDir.Path, p.Launcher.Dir} {
+	for _, path := range p.Roms.ScannedRoots {
+		if path == "" {
+			return errors.New("roms.scanned_roots entries must not be empty")
+		}
+	}
+	for _, path := range p.paths() {
 		if err := checkVariables(path); err != nil {
 			return err
 		}
@@ -227,6 +236,23 @@ func (p Profile) validateFolders(o LoadOptions) ([]string, error) {
 	return warnings, nil
 }
 
+// paths lists every path of the profile that may use variables.
+func (p Profile) paths() []string {
+	return append([]string{p.Roms.Root, p.BinDir.Path, p.Launcher.Dir}, p.Roms.ScannedRoots...)
+}
+
+// ScannedRoots returns every ROM root the launcher-folder rule applies under: the profile's own ROM root, always,
+// then roms.scanned_roots. Use it on the resolved profile from ProfileInfo.
+func (p Profile) ScannedRoots() []string {
+	var out []string
+	for _, root := range append([]string{p.ownRoot}, p.Roms.ScannedRoots...) {
+		if root != "" && !slices.Contains(out, root) {
+			out = append(out, root)
+		}
+	}
+	return out
+}
+
 // launcherNames returns the folder names that must never receive downloads: the fixed launcher
 // folders plus the last component of the profile's launcher directory.
 func launcherNames(launcherDir string) []string {
@@ -257,8 +283,8 @@ func checkAbsolute(p string) error {
 var driveRooted = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 
 // IsLauncherPath reports whether path is, or lies inside, a place where the frontend runs
-// scripts: the profile's launcher directory, or a folder named ports, ports_scripts or windows
-// directly under the profile's own default ROM root. Paths are normalized first (. and .. are
+// scripts: the profile's launcher directory, or a launcher folder (config.LauncherFolders, in any
+// spelling config.FolderKey treats as equal) directly under one of the ScannedRoots. Paths are normalized first (. and .. are
 // resolved, the \\?\ prefix is dropped, trailing dots and spaces are cut as Windows does), so
 // equivalent spellings give the same answer. Comparison is per component (never a string prefix) and ignores
 // case and look-alike letters (portſ). The preflight applies it to -o and profile.rom_root,
@@ -283,11 +309,10 @@ func (p Profile) IsLauncherPath(path string) bool {
 	if dir := components(p.Launcher.Dir); len(dir) > 0 && within(target, dir) {
 		return true
 	}
-	if root := components(p.ownRoot); len(root) > 0 {
-		for _, l := range config.LauncherFolders() {
-			if within(target, append(append([]string{}, root...), strings.ToUpper(l))) {
-				return true
-			}
+	for _, scanned := range p.ScannedRoots() {
+		root := components(scanned)
+		if len(root) > 0 && len(target) > len(root) && within(target, root) && config.IsLauncherFolder(target[len(root)]) {
+			return true
 		}
 	}
 	return false
@@ -338,7 +363,7 @@ func within(target, dir []string) bool {
 // example only os_release), which would otherwise fall back to generic silently at runtime.
 func (p Profile) checkMatchUse() error {
 	usesMatch := false
-	for _, path := range []string{p.Roms.Root, p.BinDir.Path, p.Launcher.Dir} {
+	for _, path := range p.paths() {
 		usesMatch = usesMatch || strings.Contains(path, "${MATCH}")
 	}
 	if !usesMatch {

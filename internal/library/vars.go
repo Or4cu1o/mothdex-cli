@@ -91,7 +91,7 @@ func checkFolder(folder string, launcher []string) error {
 		return err
 	}
 	for _, l := range launcher {
-		if strings.EqualFold(folder, l) || strings.EqualFold(strings.ToUpper(folder), strings.ToUpper(l)) {
+		if config.FolderKey(folder) == config.FolderKey(l) {
 			return fmt.Errorf("%q is a launcher folder and cannot receive downloads", folder)
 		}
 	}
