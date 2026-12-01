@@ -69,19 +69,27 @@ type reloadReport struct {
 	top  int      // the first line shown
 }
 
+// onReload shows the result over the list. An editor or a question opened while the reload was in flight stays, and
+// a toast says the result instead, as in the GUI.
 func (s settingsScreen) onReload(msg reloadDoneMsg, rt *shared) (screen, tea.Cmd) {
-	s.edit, s.askCache = nil, false
+	busy := s.edit != nil || s.askCache
 	if msg.err != nil { // the root shows the toast; the running values did not change
-		f := rt.failureOf(msg.err)
-		s.report = &reloadReport{fail: &f}
+		if !busy {
+			f := rt.failureOf(msg.err)
+			s.report = &reloadReport{fail: &f}
+		}
 		return s, nil
 	}
-	s.report = &reloadReport{res: msg.res}
 	s.applied = map[string]bool{}
 	for _, key := range msg.res.Applied {
 		s.applied[key] = true
 	}
-	return s.load(rt)
+	next, load := s.load(rt)
+	if busy {
+		return next, tea.Batch(load, toastCmd(rt.T("ui.reload.done_title", nil), toastInfo))
+	}
+	next.report = &reloadReport{res: msg.res}
+	return next, load
 }
 
 func (s settingsScreen) onReportKey(ev keyEv, rt *shared) (screen, tea.Cmd) {
