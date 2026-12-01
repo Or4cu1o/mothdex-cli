@@ -135,16 +135,17 @@ Q4 from Vitral: keep **`github.com/peterh/liner` v1.2.3**, as PLAN §9 says.
 
 ## 3. TUI (`internal/ui/tui`)
 
-**Stack.** Pinned in go.mod by T-41, and rechecked 2026-11-21 as the latest releases:
+**Stack.** Pinned in go.mod by T-41, updated by T-133b, and checked 2026-12-01 as the latest releases:
 
 | Module | Version |
 |---|---|
-| `charm.land/bubbletea/v2` | v2.1.2 |
+| `charm.land/bubbletea/v2` | v2.2.0 |
 | `charm.land/bubbles/v2` | v2.2.2 |
 | `charm.land/lipgloss/v2` | v2.1.1 |
 
 - These are v2 import paths only; never `github.com/charmbracelet/...` v1.
-- `ultraviolet` arrives at a pseudo-version, and go.sum pins it (T1a risk).
+- `ultraviolet` has no tagged release, so it arrives at a pseudo-version, and go.sum pins it (T1a risk).
+- Since bubbletea v2.1.3, if a write to the output failed, `Program.Run` returns that error when the program ends.
 - The 386 and armv7 cross-builds are unverified: the CI build matrix must prove them in the T-41 PR.
 
 **Layout.** One root model owns the screen stack, the frame, the toast and the queue summary. Each screen is its own model:
