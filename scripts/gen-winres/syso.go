@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"debug/pe"
 	"encoding/binary"
+	"fmt"
 )
 
 // Sizes and flags of the PE/COFF format (Microsoft "PE Format" specification).
@@ -22,10 +24,14 @@ const (
 	languageEnUS     = 0x0409
 )
 
-// buildSyso returns a COFF object for windows/amd64 with one .rsrc section holding the resources, which must be sorted
-// by type and id. The output depends only on the input (the time stamp is zero), so the build stays reproducible.
-func buildSyso(resources []resource) []byte {
-	section, relocations := buildSection(resources)
+// buildSyso returns a COFF object for windows/amd64 with one .rsrc section holding the resources, which must be in
+// strictly ascending order of type, then id. The output depends only on the input (the time stamp is zero), so the
+// build stays reproducible.
+func buildSyso(resources []resource) ([]byte, error) {
+	section, relocations, err := buildSection(resources)
+	if err != nil {
+		return nil, err
+	}
 	le := binary.LittleEndian
 
 	rawOffset := uint32(fileHeaderSize + sectionHeaderSize)
@@ -55,12 +61,28 @@ func buildSyso(resources []resource) []byte {
 	}
 	write(pe.COFFSymbol{Name: name, SectionNumber: 1, StorageClass: symClassStatic})
 	write(uint32(4)) // an empty string table is its own size
-	return out.Bytes()
+	return out.Bytes(), nil
+}
+
+// checkOrder requires what the resource directory requires: entries in ascending order, none twice. Windows searches
+// them by halving, so an unordered directory hides resources without any build error.
+func checkOrder(resources []resource) error {
+	for i := 1; i < len(resources); i++ {
+		a, b := resources[i-1], resources[i]
+		if cmp.Or(cmp.Compare(a.typeID, b.typeID), cmp.Compare(a.id, b.id)) >= 0 {
+			return fmt.Errorf("resource type %d id %d after type %d id %d: want ascending order without repeats",
+				b.typeID, b.id, a.typeID, a.id)
+		}
+	}
+	return nil
 }
 
 // buildSection lays out the three directory levels (type, id, language), then the data entries, then the data. The
 // returned offsets are the fields the linker must turn into image addresses.
-func buildSection(resources []resource) (section []byte, relocations []uint32) {
+func buildSection(resources []resource) (section []byte, relocations []uint32, err error) {
+	if err := checkOrder(resources); err != nil {
+		return nil, nil, err
+	}
 	var types []uint16
 	byType := map[uint16][]int{}
 	for i, r := range resources {
@@ -120,7 +142,7 @@ func buildSection(resources []resource) (section []byte, relocations []uint32) {
 		section = append(section, make([]byte, align(len(section))-len(section))...)
 		section = append(section, r.data...)
 	}
-	return append(section, make([]byte, align(len(section))-len(section))...), relocations
+	return append(section, make([]byte, align(len(section))-len(section))...), relocations, nil
 }
 
 func align(n int) int { return (n + dataAlignment - 1) / dataAlignment * dataAlignment }

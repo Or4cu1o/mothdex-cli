@@ -3,7 +3,7 @@
 // builds of cmd/mothdex-gui. It holds the icon and nothing else (no manifest, no version information).
 //
 // The object is a build output and is not committed: GoReleaser runs this command before the builds. Its only input is
-// the committed .ico, and the only imports are the standard library, so the release gains no tool or module.
+// the committed .ico, refused unless it has the pinned SHA-256, and the only imports are the standard library, so the release gains no tool or module.
 //
 // Usage, from the repository root:
 //
@@ -12,7 +12,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 )
@@ -20,6 +23,8 @@ import (
 const (
 	iconPath = "cmd/mothdex-gui/winres/mothdex.ico"
 	sysoPath = "cmd/mothdex-gui/rsrc_windows_amd64.syso"
+	// The reviewed icon (internal/ui/gui/assets/PINS.md). Changing the icon means changing this pin in the same diff.
+	iconSHA256 = "bd1490143fb237980f836264eda034972a80d2717ee9893346034bcaaf2a76a1"
 )
 
 func main() {
@@ -36,7 +41,7 @@ func main() {
 }
 
 func run(exe string) error {
-	raw, err := os.ReadFile(iconPath)
+	raw, err := readPinnedIcon()
 	if err != nil {
 		return err
 	}
@@ -47,5 +52,22 @@ func run(exe string) error {
 	if exe != "" {
 		return verifyExecutable(exe, iconResources(images))
 	}
-	return os.WriteFile(sysoPath, buildSyso(iconResources(images)), 0o644) //nolint:gosec // Public build input.
+	syso, err := buildSyso(iconResources(images))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(sysoPath, syso, 0o644) //nolint:gosec // Public build input.
+}
+
+// readPinnedIcon reads the committed icon and refuses any other content, so a release job neither embeds nor accepts
+// an icon that was not pinned, whether or not the tests ran.
+func readPinnedIcon() ([]byte, error) {
+	raw, err := os.ReadFile(iconPath)
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != iconSHA256 {
+		return nil, fmt.Errorf("%s: sha256 %x is not the pinned %s", iconPath, sum, iconSHA256)
+	}
+	return raw, nil
 }
