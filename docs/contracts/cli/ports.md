@@ -243,7 +243,7 @@ a packaging bug, so it is reported as an error. As on Linux, neither `mothdex-gu
 | `mothdex-gui` (`mothdex-gui.exe`) | `bin_dir`, next to `mothdex` | Linux `0755`; Windows the `bin_dir` ACL (TH-31) |
 | `SDL2.dll` (Windows only) | `bin_dir`, next to `mothdex-gui.exe` | the `bin_dir` ACL. Never in a folder other users can write (PR-69-backlog) |
 | `mothdex-licenses/` (§6) | `bin_dir` | read-only files |
-| `Mothdex.sh` / `Mothdex.bat` | `launcher.dir` (§2.1) | `0755` on Linux |
+| `Mothdex.sh` / `Mothdex.bat` | `launcher.dir` (§2.1) | `0755` on Linux, except ROCKNIX: the umask mode, never chmodded (profiles.md §4 write procedure) |
 
 - Each binary is written to a temp name in `bin_dir`, then renamed, as `install_binary` does today. The launcher is
   written last, so a crash mid-install never leaves a launcher pointing at a missing GUI.
@@ -362,7 +362,7 @@ confirms each one on a named system and device:
 | B12 | Which SDL2 the Port actually loads on EmuELEC, with `/emuelec/lib` first in `LD_LIBRARY_PATH` (§2.3) | EmuELEC | the SDL version in the diagnostics line against `--probe` run over SSH; privately, whether `/emuelec/lib` holds a `libSDL2-2.0.so.0` and who can write it |
 | B13 | The GUI language follows the ES language | Batocera, EmuELEC | a non-English ES language, restart ES; record `LANG`, `LC_ALL`, `LANGUAGE` and the language the GUI chose |
 | B14 | ROCKNIX `reloadgames` answers and reloads the list (T-136 B-R1) | ROCKNIX | `curl http://127.0.0.1:1234/reloadgames` after a download |
-| B15 | Mode, owner and filesystem of `/storage/roms/ports` on internal ext4 and on an exFAT card; active storage mode (T-136 B-R2, B-R5) | ROCKNIX | `stat -c '%a %U'`, `stat -f -c %T /storage/roms` |
+| B15 | Mode, owner and filesystem of `/storage/roms/ports` **and of every ancestor and mount source** (`/storage`, `/storage/roms`, `/storage/games-internal/roms`, `/storage/games-external/roms`) on internal ext4 and on an exFAT card; active storage mode (T-136 B-R2, B-R5) | ROCKNIX | `stat -c '%a %U %n'` on each, `stat -f -c %T /storage/roms`, `grep roms /proc/self/mountinfo` |
 | B16 | `/storage/bin` survives an update and is on `PATH` in the installer's SSH session (T-136 B-R3) | ROCKNIX | sentinel file across an update; `echo $PATH` over SSH |
 | B17 | The GUI started as a Port gets display and pads on sway and non-sway devices; whether gamescope wraps Ports (T-136 B-R4) | ROCKNIX | diagnostics line; record device and SoC |
 | B18 | On an exFAT SD1 a new file gets the exec bit, and `chmod 0755` succeeds or fails (T-136 B-M1) | muOS | `mount` options, `stat -c %a`, `chmod` result |
@@ -373,6 +373,8 @@ confirms each one on a named system and device:
 | B23 | A new download shows without leaving the folder (T-136 B-M6) | muOS | download with the folder open |
 | B24 | `/mnt/mmc/MUOS/application/Mothdex` survives a `.muxupd` update (T-136 B-M7) | muOS | sentinel file across an update |
 | B25 | Knulli is detected as `batocera` and its layout works | Knulli | `mothdex profile show`; one download and the Port |
+| B26 | Whether ROCKNIX's Samba share exposes `roms` (and `ports`) writable by default, and to whom | ROCKNIX | the default share config; a write test from another machine on a private network |
+| B27 | `set -C` refuses an existing name and `mv -T` exists in the shell and busybox of each image | ROCKNIX, muOS | `sh -c 'set -C; : > f; : > f'` fails; `mv -T a b` works |
 
 Public reports keep library-path and mapping values redacted (IC-13); the steps above that read them are private.
 

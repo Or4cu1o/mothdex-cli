@@ -80,13 +80,28 @@ CR-3) must be a single local component (`filepath.IsLocal`, no separator), and t
 not loaded) any value equal to a launcher folder (the list below, or the last component of `launcher.dir`), so a
 download can never land where the frontend runs scripts.
 
-**Launcher folders (T-138a).** One list for every profile (`config.LauncherFolders`), used by the loader and by
-`IsLauncherPath`: `ports`, `ports_scripts`, `windows`; ROCKNIX `heroic`, `moonlight`, `mplayer` (they run `.sh`,
+**Launcher folders (T-138a, T-138b).** One list for every profile (`config.LauncherFolders`): `ports`, `ports_scripts`, `windows`; ROCKNIX `heroic`, `moonlight`, `mplayer` (they run `.sh`,
 T-136 §2.3); muOS `scripts`, `script`, `port`, `externalports`, `externalport`, `external`, `apps`, `app` (auto-assigned
 to "External - Ports", T-136 M21). Comparison uses muOS's own normalization on both sides: lowercase, then remove
 ` `, `-`, `_` and `+`. It then applies the existing look-alike folding. So `Apps`, `external-ports` and `Ports_Scripts`
 all match. The list is global, because a refusal costs only an `--allow-executable` on a folder that is safe elsewhere,
-while a per-profile list could miss a rename. Embedded profiles are
+while a per-profile list could miss a rename.
+
+- **Where the normalized comparison applies.** It applies in three places, the same way in each:
+  - the loader, on `folders` values;
+  - `IsLauncherPath`, on `-o`, `profile.rom_root` and every `DestDir` result;
+  - the download confiner's launcher check, which compares the link-resolved destination, so a symlink on an ext4
+    card into `External-Ports` is caught.
+- **Scanned roots (T-138b).** A path is a launcher path when it is, or lies inside, `<scanned root>/<name>` for any
+  listed name. The check covers every scanned root of the profile, not only the matched ROM root. A new optional
+  field, `roms.scanned_roots` (absolute paths, additive to `schema: 1`), lists them; it defaults to `[roms.root]`.
+  - `rocknix`: `/storage/roms`, `/storage/games-internal/roms`, `/storage/games-external/roms` (the bind or overlay
+    sources, T-136 R10).
+  - `muos`: `/mnt/usb/ROMS`, `/mnt/sdcard/ROMS`, `/mnt/mmc/ROMS` (the union, T-136 M9), plus `/mnt/union/ROMS` ⚠.
+- **muOS residual (accepted, T-138b).** A muOS user can assign the "External - Ports" core to any folder by hand.
+  exFAT makes every downloaded file executable. The deny list cannot cover either case: it only stops Mothdex from
+  choosing such a folder itself. The normalization above is the rule T-136 M21 describes. That muOS strips nothing
+  beyond lowercase and ` -_+` is not verified in its code. Embedded profiles are
 validated in CI. User overrides go in `<config dir>/profiles/<id>.yaml`, which replaces the embedded profile with the
 same id, or adds a new one.
 
@@ -168,20 +183,42 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     `/mnt/mmc` or `/mnt/sdcard`)**, with the same conditions (root, not a symlink, owned by root, `stat -f` type in
     the list). On muOS's ext4 cards and on ROCKNIX's ext4 `/storage`, the normal rule applies, except for the named
     firmware directory below.
-  - **Named firmware directory (T-138a).** A world-writable launcher dir is accepted only when **all** of these hold:
-    the profile is `rocknix`; the installer runs as root; the dir is exactly `/storage/roms/ports` after
-    `realpath`; no component of it is a symlink; it is owned by root; and the mode is `0777` or `1777` (the tmpfiles
-    `d … 0777` that ROCKNIX re-applies at boot). The installer does not chmod it (the change would be undone at boot).
-    It writes `Mothdex.sh` with `0755` to a `mktemp` name in that dir, then renames it over the target (`rename(2)`
-    replaces a planted symlink and never follows it). Uninstall removes only a regular file carrying the marker. The
-    exception never covers `bin_dir`: `/storage/bin` is created `0755 root` and must pass the normal rule. Every
+  - **Named firmware directory (T-138a, T-138b).** A world-writable launcher dir is accepted only when **all** of
+    these hold:
+    1. the profile is `rocknix` **and** `/etc/os-release` has `OS_NAME=ROCKNIX` (`--profile rocknix` alone is not
+       enough, because EmuELEC also has `/storage/roms/ports`);
+    2. the installer runs as root;
+    3. the dir is exactly `/storage/roms/ports` after `realpath`, and no component of it is a symlink;
+    4. it is owned by root, with mode `0777` or `1777` (the tmpfiles `d … 0777` that ROCKNIX re-applies at boot; the
+       installer never chmods it);
+    5. the `dir_safe` ancestor rule still holds: no ancestor of it is writable by others unless sticky. The same goes
+       for the ancestors of the mount sources behind `/storage/roms` (`/storage/games-internal/roms`,
+       `/storage/games-external/roms`, read from `/proc/self/mountinfo`). Otherwise the dir is refused. If B15 shows
+       that these ancestors are `0777` on real devices, ROCKNIX gets no launcher until a new decision.
+
+    **Write procedure** (no step touches the target by path after the rename):
+    - Pick a random temp name in the dir, then create and write it in one `open` with `O_EXCL` (`set -C` before
+      `printf > "$tmp"`). A planted name or symlink makes the write fail, and the launcher is then skipped.
+    - No `chmod`: `runemu.sh` runs `bash <file>` and sets `+x` itself (T-136 R19).
+    - Rename with no-target-directory semantics: `mv -T -f "$tmp" "$dir/Mothdex.sh"`. The installer checks once, in its
+      own private temp dir, that `mv -T` works. When it does not, the launcher is skipped with a warning.
+    - After the rename, Mothdex never reads, chmods or checks the file. On any failure it removes the temp name with
+      `rm -f` (unlink never follows a symlink).
+
+    The exception never covers `bin_dir`: `/storage/bin` is created `0755 root` and must pass the normal rule. Every
     other world-writable dir is still refused.
-  - **Residual risk (accepted, T-138a):** any process on a ROCKNIX device can replace `Mothdex.sh`, and ES then runs it
-    as root. That process could already add its own `.sh` to the same `ports` folder, so Mothdex adds no new capability
-    to it. The binaries stay safe because `bin_dir` is not world-writable. On the FAT-family cards of `rocknix` and
-    `muos`, the warning above applies. A muOS launcher **must** be executable: after writing, the installer checks
-    `[ -x ]`, and when the exec bit does not stick (exFAT mount mask) it removes the file and skips the launcher with
-    a warning.
+  - **Marker check (T-138b).** Before reading a launcher's marker (`has_marker`, rewrite and uninstall), the installer
+    requires a regular file (`[ -f ] && [ ! -L ]`), so a FIFO, a directory or a symlink is never opened. A file
+    that fails the check is left alone. Removal is `rm -f` by name.
+  - **Warning (T-138b).** Like the FAT exception, the named exception prints: "Any process, or a network share client,
+    that can write /storage/roms/ports can replace Mothdex.sh, which EmulationStation runs as root."
+  - **Residual risk (accepted, T-138a, T-138b):** a local process or a writable network share can replace
+    `Mothdex.sh` between installs. This gives no new privilege, since the same writer can already add its own `.sh`
+    to that folder. But it can hijack a trusted entry that the user starts on purpose. Whether ROCKNIX's Samba share
+    exposes `roms` writable by default is not verified (beta item B26). The binaries stay safe because `bin_dir` is not
+    world-writable. On the FAT-family cards of `rocknix` and `muos`, the FAT warning applies. A muOS launcher **must**
+    be executable: after writing, the installer checks `[ -x ]`, and when the exec bit does not stick (exFAT mount
+    mask) it removes the file and skips the launcher with a warning.
 
 ## 5. Folder map (Mothdex id → frontend folder)
 
