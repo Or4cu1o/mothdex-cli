@@ -2,7 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -14,7 +17,20 @@ import (
 const (
 	settingLabelW  = 28
 	settingSourceW = 8
-	cacheKey       = "cache" // the row that is an action, not a setting
+	cacheKey       = "cache"  // a row that is an action, not a setting
+	reloadKey      = "reload" // the row of "Reload configuration"
+	// idleRecheck is how long after a job ends the list is read again while a value is pending: the service applies
+	// the idle values right after it reports the job.
+	idleRecheck = 250 * time.Millisecond
+)
+
+// applyClass is when a saved setting takes effect (ui.md section 6). A test checks every row against the schema.
+type applyClass int
+
+const (
+	applyLive    applyClass = iota // at once
+	applyIdle                      // when no download is queued or running
+	applyRestart                   // on next start
 )
 
 // settingKind decides how a row is edited.
@@ -27,6 +43,7 @@ const (
 	kindText
 	kindList
 	kindCache
+	kindReload
 )
 
 // settingSpec is one row of the curated Settings table. Until the app layer exposes the config schema
@@ -36,7 +53,7 @@ type settingSpec struct {
 	kind settingKind
 	enum []string
 	rng  string // the range shown while editing a number
-	live bool   // the TUI applies it at once; the others apply on the next start
+	when applyClass
 }
 
 // settingSections are the groups of tui.md section 7, in order. Advanced keys stay in `mothdex config`.
@@ -45,23 +62,24 @@ var settingSections = []struct {
 	rows []settingSpec
 }{
 	{"download", []settingSpec{
-		{key: "download.dir", kind: kindText},
-		{key: "download.concurrency", kind: kindInt, rng: "1-6"},
+		{key: "download.dir", kind: kindText, when: applyRestart},
+		{key: "download.concurrency", kind: kindInt, rng: "1-6", when: applyIdle},
 		// overwrite is not offered: the service always refuses it as a setting (use -f per run)
-		{key: "download.on_exists", kind: kindEnum, enum: []string{"skip", "rename"}},
-		{key: "download.boxart", kind: kindBool, live: true},
-		{key: "download.prefer.languages", kind: kindList, live: true},
-		{key: "download.prefer.formats", kind: kindList, live: true},
-		{key: "download.prefer.sources", kind: kindList, live: true},
-		{key: "download.prefer.size", kind: kindEnum, enum: []string{"none", "smallest", "largest"}, live: true},
+		{key: "download.on_exists", kind: kindEnum, enum: []string{"skip", "rename"}, when: applyIdle},
+		{key: "download.boxart", kind: kindBool},
+		{key: "download.prefer.languages", kind: kindList},
+		{key: "download.prefer.formats", kind: kindList},
+		{key: "download.prefer.sources", kind: kindList},
+		{key: "download.prefer.size", kind: kindEnum, enum: []string{"none", "smallest", "largest"}},
 	}},
 	{"interface", []settingSpec{
 		{key: "interface.language", kind: kindText},
 		{key: "interface.color", kind: kindEnum, enum: []string{"auto", "always", "never"}},
-		{key: "interface.page_size", kind: kindInt, rng: "1-100", live: true},
-		{key: "interface.confirm_downloads", kind: kindBool, live: true},
+		{key: "interface.page_size", kind: kindInt, rng: "1-100"},
+		{key: "interface.confirm_downloads", kind: kindBool},
 	}},
 	{"cache", []settingSpec{{key: cacheKey, kind: kindCache}}},
+	{"file", []settingSpec{{key: reloadKey, kind: kindReload}}},
 }
 
 // settingRows is the table as one list, in screen order.
@@ -81,11 +99,15 @@ type (
 		err   error
 	}
 	setDoneMsg struct {
-		key   string
-		err   error
-		saved bool
+		key, value string
+		reset      bool
+		res        app.ReloadResult
+		list       []app.Setting // the running values after the reload
+		err        error
+		saved      bool
 	}
-	cacheClearedMsg struct{ err error }
+	settingsRefreshMsg struct{}
+	cacheClearedMsg    struct{ err error }
 )
 
 // settingEdit is a row being edited: a text field, or the list of an enum.
@@ -104,13 +126,14 @@ type settingsScreen struct {
 	vals     map[string]app.Setting
 	stats    app.CacheStats
 	cur      int
-	changed  map[string]bool // set during this run: the ones that are not live say "applies on next start"
+	applied  map[string]bool // changed since the screen opened and in use already
 	edit     *settingEdit
 	askCache bool
+	report   *reloadReport // the result of a reload, over the list
 }
 
 func newSettings() settingsScreen {
-	return settingsScreen{st: loadLoading, vals: map[string]app.Setting{}, changed: map[string]bool{}}
+	return settingsScreen{st: loadLoading, vals: map[string]app.Setting{}, applied: map[string]bool{}}
 }
 
 func (settingsScreen) id() screenID            { return scSettings }
@@ -158,6 +181,14 @@ func (s settingsScreen) update(msg tea.Msg, rt *shared) (screen, tea.Cmd) {
 		return s, func() tea.Msg { return appliedMsg{settings: list} } // the root applies the live ones
 	case setDoneMsg:
 		return s.onSet(msg, rt)
+	case reloadDoneMsg:
+		return s.onReload(msg, rt)
+	case jobEndedMsg:
+		if s.anyPending() {
+			return s, rt.after(idleRecheck, settingsRefreshMsg{})
+		}
+	case settingsRefreshMsg:
+		return s.load(rt)
 	case cacheClearedMsg:
 		if msg.err != nil {
 			f := rt.failureOf(msg.err)
@@ -179,6 +210,8 @@ func (s settingsScreen) onSet(msg setDoneMsg, rt *shared) (screen, tea.Cmd) {
 		if msg.saved {
 			f.msg = rt.T("ui.config_saved_reload_failed", i18n.Args{"message": f.msg})
 			s.edit = nil
+			s.report = &reloadReport{fail: &f}
+			s.applied = withKey(s.applied, msg.key, false)
 		}
 		if s.edit != nil {
 			e := *s.edit
@@ -189,17 +222,38 @@ func (s settingsScreen) onSet(msg setDoneMsg, rt *shared) (screen, tea.Cmd) {
 		return s, toastCmd(f.msg+" "+f.tag(), toastError)
 	}
 	s.edit = nil
-	s.changed = withKey(s.changed, msg.key)
+	s.applied = withKey(s.applied, msg.key, slices.Contains(msg.res.Applied, msg.key))
 	return s.load(rt)
 }
 
-func withKey(m map[string]bool, key string) map[string]bool {
-	out := make(map[string]bool, len(m)+1)
-	for k, v := range m {
-		out[k] = v
+// withKey is m with key set or removed.
+func withKey(m map[string]bool, key string, on bool) map[string]bool {
+	out := maps.Clone(m)
+	if out == nil {
+		out = map[string]bool{}
 	}
-	out[key] = true
+	delete(out, key)
+	if on {
+		out[key] = true
+	}
 	return out
+}
+
+func (s settingsScreen) anyPending() bool {
+	for _, v := range s.vals {
+		if v.Pending {
+			return true
+		}
+	}
+	return false
+}
+
+// value is what a row shows and what editing starts from: the value saved and still waiting, else the running one.
+func (s settingsScreen) value(rt *shared, key string) any {
+	if v, ok := rt.saved[key]; ok {
+		return v
+	}
+	return s.vals[key].Value
 }
 
 func (s settingsScreen) spec() settingSpec { return settingRows()[s.cur] }
@@ -225,9 +279,11 @@ func (s settingsScreen) onKey(ev keyEv, rt *shared) (screen, tea.Cmd) {
 		return s, nil
 	case s.edit != nil:
 		return s.onEditKey(ev, rt)
+	case s.report != nil:
+		return s.onReportKey(ev, rt)
 	case s.st == loadError:
 		switch ev.a {
-		case actRetry:
+		case actReload:
 			return s.load(rt)
 		case actBack:
 			return s, popCmd()
@@ -240,6 +296,8 @@ func (s settingsScreen) onKey(ev keyEv, rt *shared) (screen, tea.Cmd) {
 		return s, popCmd()
 	case actUp, actDown, actFirst, actLast:
 		s.cur = moveIndex(ev.a, s.cur, n)
+	case actReload:
+		return s, reloadCmd(rt.env)
 	case actEnter, actToggle, actReset:
 		return s.act(ev.a, rt)
 	}
@@ -252,6 +310,12 @@ func (s settingsScreen) act(a action, rt *shared) (screen, tea.Cmd) {
 	if sp.kind == kindCache {
 		if a == actEnter && s.stats.MaxBytes > 0 {
 			s.askCache = true
+		}
+		return s, nil
+	}
+	if sp.kind == kindReload {
+		if a == actEnter {
+			return s, reloadCmd(rt.env)
 		}
 		return s, nil
 	}
@@ -270,7 +334,7 @@ func (s settingsScreen) act(a action, rt *shared) (screen, tea.Cmd) {
 	case sp.kind == kindEnum:
 		at := 0
 		for i, v := range sp.enum {
-			if v == settingRaw(cur.Value) {
+			if v == settingRaw(s.value(rt, sp.key)) {
 				at = i
 			}
 		}
@@ -279,7 +343,7 @@ func (s settingsScreen) act(a action, rt *shared) (screen, tea.Cmd) {
 		in := textinput.New()
 		in.Prompt = ""
 		in.SetWidth(map[bool]int{true: 8, false: 22}[sp.kind == kindInt]) // leave room for the range
-		in.SetValue(settingRaw(cur.Value))
+		in.SetValue(settingRaw(s.value(rt, sp.key)))
 		in.Focus()
 		s.edit = &settingEdit{spec: sp, in: in}
 	}
@@ -313,20 +377,23 @@ func (s settingsScreen) onEditKey(ev keyEv, rt *shared) (screen, tea.Cmd) {
 	return s, nil
 }
 
-// setCmd writes one setting (or resets it); the service validates and writes the file atomically.
+// setCmd writes one setting (or resets it), then reloads: the service validates and writes the file atomically.
 func setCmd(e *env, key, value string, reset bool) tea.Cmd {
 	return func() tea.Msg {
-		var err error
+		msg := setDoneMsg{key: key, value: value, reset: reset}
 		if reset {
-			err = e.svc.ConfigReset(key)
+			msg.err = e.svc.ConfigReset(key)
 		} else {
-			err = e.svc.ConfigSet(key, value)
+			msg.err = e.svc.ConfigSet(key, value)
 		}
-		if err != nil {
-			return setDoneMsg{key: key, err: err}
+		if msg.err != nil {
+			return msg
 		}
-		_, err = e.svc.ReloadConfig(e.ctx)
-		return setDoneMsg{key: key, err: err, saved: true}
+		msg.saved = true
+		if msg.res, msg.err = e.svc.ReloadConfig(e.ctx); msg.err == nil {
+			msg.list = runningSettings(e)
+		}
+		return msg
 	}
 }
 
@@ -380,6 +447,9 @@ func (s settingsScreen) view(rt *shared, w, h int) screenView {
 	if s.edit != nil && s.edit.spec.kind == kindEnum {
 		return s.enumView(rt)
 	}
+	if s.report != nil {
+		return s.reportView(rt, w, h)
+	}
 	var lines []string
 	curLine := 0
 	i := 0
@@ -411,38 +481,58 @@ func (s settingsScreen) view(rt *shared, w, h int) screenView {
 	return sv
 }
 
-// hint is the status line of the row under the cursor: why it is read-only, or that it applies later.
+// hint is the status line of the row under the cursor: why it is read-only, when its saved value applies, or that
+// it did.
 func (s settingsScreen) hint(rt *shared) string {
 	sp := s.spec()
-	if sp.kind == kindCache {
+	if sp.kind == kindCache || sp.kind == kindReload {
 		return ""
 	}
-	if note := readOnlyNote(rt, sp.key, string(s.vals[sp.key].Source)); note != "" {
+	cur := s.vals[sp.key]
+	if note := readOnlyNote(rt, sp.key, string(cur.Source)); note != "" {
 		return render(rt.st.warn, note)
 	}
-	if s.changed[sp.key] && !sp.live {
-		return render(rt.st.dim, rt.T("ui.tui.settings.next_start", nil))
+	switch {
+	case cur.Pending && sp.when != applyLive:
+		note := rt.T("ui.tui.settings."+map[applyClass]string{applyIdle: "when_idle", applyRestart: "next_start"}[sp.when], nil)
+		if _, ok := rt.saved[sp.key]; ok { // the row shows what was saved: say what is still in use
+			note += " · " + rt.T("ui.reload.in_use", i18n.Args{"value": clean(settingText(rt, cur.Value))})
+		}
+		return render(rt.st.warn, note)
+	case s.applied[sp.key]:
+		return render(rt.st.dim, rt.T("ui.tui.settings.applied", nil))
 	}
 	return ""
 }
 
-// rowLine draws one row: the label, the value (or the field being edited), and where the value comes from.
+// rowLine draws one row: the label, the value (or the field being edited), whether it is pending, and where the
+// running value comes from.
 func (s settingsScreen) rowLine(rt *shared, sp settingSpec, cursor bool, w int) string {
 	label := fit(settingLabel(rt, sp.key), settingLabelW)
-	if sp.kind == kindCache {
+	switch sp.kind {
+	case kindCache:
 		return s.cacheLine(rt, label, cursor, w)
+	case kindReload:
+		return mark(rt, label+"  [ "+rt.T("ui.tui.settings.reload", nil)+" ]", cursor, w)
 	}
 	cur := s.vals[sp.key]
 	src := clean(string(cur.Source))
-	value := settingText(rt, cur.Value)
-	if s.edit != nil && s.edit.spec.key == sp.key {
+	value := settingText(rt, s.value(rt, sp.key))
+	editing := s.edit != nil && s.edit.spec.key == sp.key
+	if editing {
 		value = "[ " + s.edit.in.View() + " ]"
 		if sp.rng != "" {
 			value += " " + sp.rng
 		}
 	}
 	room := max(w-1-settingLabelW-2-settingSourceW-2, 4)
-	line := label + "  " + fit(clean(value), room) + "  " + padLeft(render(rt.st.dim, src), settingSourceW)
+	pending := ""
+	if cur.Pending && !editing { // the field being typed in keeps the whole column
+		pending = " (" + rt.T("ui.tui.settings.pending", nil) + ")"
+	}
+	value = clean(value)
+	value = fit(cutTo(value, max(room-cells(pending), 4))+pending, room)
+	line := label + "  " + value + "  " + padLeft(render(rt.st.dim, src), settingSourceW)
 	return mark(rt, line, cursor, w)
 }
 

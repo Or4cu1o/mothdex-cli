@@ -476,9 +476,9 @@ func errorBody(rt *shared, f failure) []string {
 	if f.ref == "" {
 		return append(lines, "  "+render(rt.st.dim, "code: "+f.code))
 	}
-	lines = append(lines, "  "+render(rt.st.dim, cli.CodeLine(rt.t, rt.st.utf8, f.code, f.ref)))
+	lines = append(lines, "  "+render(rt.st.dim, cli.CodeLine(rt.tr(), rt.st.utf8, f.code, f.ref)))
 	if f.log != "" {
-		lines = append(lines, "  "+render(rt.st.dim, cli.LogLine(rt.t, f.log)))
+		lines = append(lines, "  "+render(rt.st.dim, cli.LogLine(rt.tr(), f.log)))
 	}
 	return lines
 }

@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 // ---- layout ----
 
 // itemHeight of the settings list: a header or the closing line is one small line; a row is a button-sized line, plus
-// one small line under it for an error and one for "Applies on next start".
+// the small lines under it for an error and for when its value applies.
 func (m Model) settingItemHeight(it settingItem) int {
 	met := m.metrics
 	switch {
@@ -27,10 +28,8 @@ func (m Model) settingItemHeight(it settingItem) int {
 	if msg := m.settings.errs[it.row.id]; msg != "" {
 		h += (1 + strings.Count(msg, "\n")) * LineHeight(met.Secondary)
 	}
-	if m.settings.changed[it.row.id] && it.row.nextRun {
-		h += LineHeight(met.Secondary)
-	}
-	return h
+	note, _ := m.rowNote(m.painter(nil), it.row)
+	return h + len(note)*LineHeight(met.Secondary)
 }
 
 // settingsLabelWidth is the width of the label column: the widest label of the language, between 44 and 55 percent of
@@ -80,6 +79,36 @@ func (m Model) settingRowBase(r *settingRow) int {
 	p := m.painter(nil)
 	lines := m.settingLabelLines(p, r, m.settingsLabelWidth(p, met.ContentRect().W))
 	return max(met.Row1, len(lines)*LineHeight(met.Body)+met.Unit)
+}
+
+// rowNote is what stands under a row about its last change, wrapped to at most two lines: a pending value says when
+// it applies (and what is in use, when the row already shows the saved one); an applied one says so.
+func (m Model) rowNote(p painter, r *settingRow) ([]string, draw.Color) {
+	text, color := "", colDim
+	switch s, ok := m.setting(r.id); {
+	case ok && s.Pending && r.when != applyLive:
+		when := map[applyClass]string{applyIdle: "when_idle", applyRestart: "next_start"}[r.when]
+		text, color = m.tr("ui.reload.pending_row", nil)+" · "+m.tr("ui.gui.settings."+when, nil), colWarn
+		if _, saved := m.saved[r.id]; saved {
+			running := strings.TrimSpace(fmt.Sprint(s.Value))
+			text += " · " + m.tr("ui.reload.in_use", map[string]any{"value": m.plainValue(r, running)})
+		}
+	case m.settings.applied[r.id]:
+		text = m.tr("ui.gui.settings.applied", nil)
+	default:
+		return nil, color
+	}
+	return p.wrap(m.metrics.Secondary, text, m.metrics.ContentRect().W-4*m.metrics.Unit, 2), color
+}
+
+// plainValue is a stored value the way its row names it.
+func (m Model) plainValue(r *settingRow, value string) string {
+	for _, c := range r.choices {
+		if c.value == value {
+			return m.choiceLabel(c)
+		}
+	}
+	return app.SanitizeText(value)
 }
 
 // settingsVisibleRows is about how many rows a page holds, for L and R.
@@ -172,10 +201,12 @@ func (m Model) settingsFrame() frameSpec {
 		hs = append(hs, hint{role: input.Confirm, label: m.tr("ui.gui.hint.edit", nil)})
 	case kindCache:
 		hs = append(hs, hint{role: input.Confirm, label: m.tr("ui.gui.hint.clear", nil)})
+	case kindReload:
+		hs = append(hs, hint{role: input.Confirm, label: m.tr("ui.gui.settings.reload", nil)})
 	case kindInfo:
 		hs = append(hs, hint{role: input.Confirm, label: m.tr("ui.gui.queue.details", nil)})
 	}
-	if m.rowSource(row) == "file" && row.kind != kindCache && row.kind != kindInfo {
+	if m.canReset(row) {
 		hs = append(hs, hint{role: input.Download, label: m.tr("ui.gui.hint.reset", nil)})
 	}
 	spec.hints = append(hs, hint{role: input.Back, label: back})
@@ -307,6 +338,8 @@ func (m Model) drawSettingRow(p painter, r draw.Rect, row *settingRow, labelW, v
 	case kindCache:
 		pillH := line.H - met.Unit
 		p.pillOn(valueX+p.width(met.Body, value)+2*met.Unit, line.Y+met.Unit/2, pillH, m.tr("ui.gui.settings.cache_clear", nil), colBG)
+	case kindReload:
+		p.pillOn(valueX, line.Y+met.Unit/2, line.H-met.Unit, m.tr("ui.gui.settings.reload", nil), colBG)
 	}
 	p.text(valueX, top, met.Body, color, p.fit(met.Body, value, valueW))
 	y := r.Y + base
@@ -316,8 +349,10 @@ func (m Model) drawSettingRow(p painter, r draw.Rect, row *settingRow, labelW, v
 			y += LineHeight(met.Secondary)
 		}
 	}
-	if m.settings.changed[row.id] && row.nextRun {
-		p.text(r.X+met.Unit*2, y, met.Secondary, colDim, m.tr("ui.gui.settings.next_start", nil))
+	note, noteColor := m.rowNote(p, row)
+	for _, line := range note {
+		p.text(r.X+met.Unit*2, y, met.Secondary, noteColor, line)
+		y += LineHeight(met.Secondary)
 	}
 }
 
@@ -406,6 +441,8 @@ func (m Model) infoLines(p painter, row string) []infoLine {
 	u := met.Unit
 	var lines []infoLine
 	switch row {
+	case "reload":
+		return m.reloadLines()
 	case "system":
 		root := shortenPath(p, met.Secondary, app.SanitizeText(m.profile.RomRoot), min(met.Safe.W-8*u, 24*met.Body))
 		lines = append(lines, infoLine{text: app.SanitizeText(m.profile.Name) + " · " + root})
@@ -488,6 +525,9 @@ func (m Model) drawInfoPanel(p painter, e *settingsEditor) {
 	met := m.metrics
 	u := met.Unit
 	title := m.tr("ui.gui.settings.row."+e.row, nil)
+	if e.row == "reload" { // the panel is the result of the action
+		title = m.tr("ui.reload.done_title", nil)
+	}
 	panel, shown, maxOff := m.infoGeometry(p, e.row, e.focus)
 	p.l.Fill(draw.Rect{W: met.W, H: met.H}, colScrim)
 	p.window(panel)

@@ -106,6 +106,7 @@ type shared struct {
 	confirm  bool
 	boxart   bool
 	names    map[string]string
+	saved    map[string]string // values saved in this run that the service does not use yet
 }
 
 // screenView is what a screen draws: the body lines, the text in the separator, and an optional
@@ -147,6 +148,7 @@ type model struct {
 	boxart   bool
 	names    map[string]string // platform id to name, for the Entry screen
 	cfgPrefs map[string]any    // download.prefer.* as last read, to see which one changed
+	saved    map[string]string // key to the value saved and still waiting (ui.md section 6)
 	spin     int
 	spinning bool
 	warming  bool
@@ -169,7 +171,7 @@ func newModel(e *env, first screen) model {
 func (m model) rt() *shared {
 	return &shared{
 		env: m.env, w: m.w, h: m.h, tier: tier(m.w, m.h), prefs: m.prefs, done: m.done, book: m.book,
-		dbTotal: m.dbTotal, dbKnown: m.dbKnown, spin: m.spin, pageSize: m.pageSize, confirm: m.confirm, boxart: m.boxart, names: m.names,
+		dbTotal: m.dbTotal, dbKnown: m.dbKnown, spin: m.spin, pageSize: m.pageSize, confirm: m.confirm, boxart: m.boxart, names: m.names, saved: m.saved,
 	}
 }
 
@@ -272,6 +274,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return out, tea.Batch(cmd, fan)
 	case appliedMsg:
 		return m.apply(msg.settings), nil
+	case setDoneMsg:
+		if msg.saved {
+			m.saved = savedAfter(m.saved, msg)
+			m = m.apply(msg.list)
+		}
+		return m.fanout(msg)
+	case reloadDoneMsg:
+		return m.onReloaded(msg)
 	case dbInfoMsg:
 		m.dbTotal, m.dbKnown = msg.total, msg.ok
 		return m, nil
@@ -479,12 +489,37 @@ func (m model) ensureTicks() (model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
+// onReloaded takes the result of "Reload configuration": the running values apply here, so they do even if
+// Settings was closed meanwhile, and a failure is also a toast.
+func (m model) onReloaded(msg reloadDoneMsg) (tea.Model, tea.Cmd) {
+	var toastTick tea.Cmd
+	if msg.err != nil {
+		f := m.env.failureOf(msg.err)
+		m, toastTick = m.toastNow(f.msg+" "+f.tag(), toastError)
+	} else {
+		m.saved = nil // the file was read again: what was saved before may not be what it holds now
+		m = m.apply(msg.list)
+	}
+	next, cmd := m.fanout(msg)
+	return next, tea.Batch(toastTick, cmd)
+}
+
 // apply takes the settings that the TUI applies while it runs from the effective values the service
-// reports: the page size, the confirmation, the cover, and the link preference.
+// reports: the language, the color, the page size, the confirmation, the cover, and the link preference.
 func (m model) apply(list []app.Setting) model {
+	if len(list) == 0 {
+		return m
+	}
+	m.saved = stillPending(m.saved, list)
 	by := make(map[string]any, len(list))
 	for _, s := range list {
 		by[s.Key] = s.Value
+	}
+	if v, ok := by["interface.language"].(string); ok {
+		m.env.setLanguage(v)
+	}
+	if v, ok := by["interface.color"].(string); ok && m.env.colorOff != nil {
+		m.env.st.recolor(m.env.colorOff(v))
 	}
 	if v, ok := by["interface.page_size"].(int); ok && v > 0 {
 		m.pageSize = v

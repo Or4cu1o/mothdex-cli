@@ -49,6 +49,12 @@ func newStyles(noColor, utf8 bool) styles {
 	}
 }
 
+// recolor applies a new color decision. It writes only the color roles: commands on other goroutines read utf8.
+func (st *styles) recolor(noColor bool) {
+	next := newStyles(noColor, st.utf8)
+	st.accent, st.ok, st.warn, st.bad, st.color = next.accent, next.ok, next.warn, next.bad, next.color
+}
+
 // render applies a style to text, leaving empty text alone.
 func render(st lipgloss.Style, s string) string {
 	if s == "" {

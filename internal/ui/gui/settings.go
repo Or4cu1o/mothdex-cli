@@ -1,8 +1,8 @@
 package gui
 
 import (
-	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,11 +25,21 @@ const (
 	kindLanguages                // the ordered list editor
 	kindMargin                   // the calibration view
 	kindCache                    // CacheStats, and A asks before CacheClear
+	kindReload                   // "Reload configuration": A runs it
 	kindInfo                     // read-only: System and About
 )
 
 // choice is one value of a list setting: what the config file holds and the locale key of its label.
 type choice struct{ value, label string }
+
+// applyClass is when a saved setting takes effect (ui.md section 6). A test checks every row against the schema.
+type applyClass int
+
+const (
+	applyLive    applyClass = iota // at once
+	applyIdle                      // when no download is queued or running
+	applyRestart                   // on next start
+)
 
 // settingRow is one row of the screen.
 type settingRow struct {
@@ -39,7 +49,7 @@ type settingRow struct {
 	kind     rowKind
 	min, max int      // kindStepper
 	choices  []choice // kindChoice; a file value outside them (overwrite) shows read-only
-	nextRun  bool     // applies on the next start
+	when     applyClass
 }
 
 var settingSections = []string{"sec_downloads", "sec_screen", "sec_storage"}
@@ -59,19 +69,20 @@ func languageChoices() []choice {
 
 // settingRows are the rows of the table of section 5.10, in screen order. A test compares the keys with the schema.
 var settingRows = []settingRow{
-	{id: "download.concurrency", section: 0, label: "concurrency", kind: kindStepper, min: 1, max: 6, nextRun: true},
-	{id: "download.on_exists", section: 0, label: "on_exists", kind: kindChoice, choices: []choice{{"skip", "val.skip"}, {"rename", "val.rename"}}},
+	{id: "download.concurrency", section: 0, label: "concurrency", kind: kindStepper, min: 1, max: 6, when: applyIdle},
+	{id: "download.on_exists", section: 0, label: "on_exists", kind: kindChoice, choices: []choice{{"skip", "val.skip"}, {"rename", "val.rename"}}, when: applyIdle},
 	{id: "download.boxart", section: 0, label: "boxart", kind: kindToggle},
 	{id: "download.prefer.languages", section: 0, label: "languages", kind: kindLanguages},
 	{id: "download.prefer.size", section: 0, label: "size", kind: kindChoice, choices: []choice{{"none", "val.any"}, {"smallest", "val.smallest"}, {"largest", "val.largest"}}},
 	{id: "gui.confirm_button", section: 1, label: "confirm_button", kind: kindChoice, choices: []choice{{"south", "val.bottom"}, {"east", "val.right"}}},
 	{id: "gui.text_size", section: 1, label: "text_size", kind: kindChoice, choices: []choice{{"normal", "val.normal"}, {"large", "val.large"}}},
 	{id: "gui.safe_area", section: 1, label: "safe_area", kind: kindMargin},
-	{id: "interface.language", section: 1, label: "language", kind: kindChoice, choices: languageChoices(), nextRun: true},
+	{id: "interface.language", section: 1, label: "language", kind: kindChoice, choices: languageChoices()},
 	{id: "interface.confirm_downloads", section: 1, label: "confirm_downloads", kind: kindToggle},
 	{id: "cache", section: 2, label: "cache", kind: kindCache},
 	{id: "system", section: 2, label: "system", kind: kindInfo},
 	{id: "about", section: 2, label: "about", kind: kindInfo},
+	{id: "reload", section: 2, label: "reload", kind: kindReload},
 }
 
 // languageTokens are the tokens of the "+ Add" list of the preferred languages.
@@ -100,11 +111,12 @@ type settingsEditor struct {
 }
 
 type settingsState struct {
-	focus   string // the id of the focused row
-	top     int    // the first item shown
-	errs    map[string]string
-	changed map[string]bool // rows that now apply on the next start
-	ed      *settingsEditor
+	focus     string // the id of the focused row
+	top       int    // the first item shown
+	errs      map[string]string
+	applied   map[string]bool // rows changed since the screen opened whose value is in use already
+	reloading bool
+	ed        *settingsEditor
 }
 
 // settingItem is a header, a row or the closing line.
@@ -147,7 +159,12 @@ func (m Model) setting(key string) (app.Setting, bool) {
 	return app.Setting{}, false
 }
 
+// settingString is what a row shows and what a change starts from: the value saved and still waiting, else the
+// running one.
 func (m Model) settingString(key string) string {
+	if v, ok := m.saved[key]; ok {
+		return v
+	}
 	s, _ := m.setting(key)
 	return strings.TrimSpace(fmt.Sprint(s.Value))
 }
@@ -196,7 +213,7 @@ func (m Model) openSettings() (Model, []Cmd) {
 		return m, nil
 	}
 	m = m.enter(screenSettings)
-	m.settings = settingsState{errs: map[string]string{}, changed: map[string]bool{}, focus: settingRows[0].id}
+	m.settings = settingsState{errs: map[string]string{}, applied: map[string]bool{}, focus: settingRows[0].id}
 	svc := m.o.Service
 	return m, []Cmd{configCmd(svc), cacheStatsCmd(svc)}
 }
@@ -204,11 +221,13 @@ func (m Model) openSettings() (Model, []Cmd) {
 // ---- service calls ----
 
 type (
-	// configSetMsg is the answer of ConfigSet or ConfigReset for one row.
+	// configSetMsg is the answer of ConfigSet or ConfigReset for one row, and of the reload that follows it.
 	configSetMsg struct {
-		row   string
-		err   error
-		saved bool
+		row, value string
+		reset      bool
+		res        app.ReloadResult
+		err        error
+		saved      bool
 	}
 	cacheStatsMsg struct {
 		total int64
@@ -232,62 +251,65 @@ func cacheStatsCmd(svc Service) Cmd {
 }
 
 func (m Model) setCmd(r *settingRow, value string) Cmd {
-	svc, key, row := m.o.Service, r.id, r.id
-	return func() Msg {
-		err := svc.ConfigSet(key, value)
-		if err != nil {
-			return configSetMsg{row: row, err: err}
-		}
-		_, err = svc.ReloadConfig(context.Background())
-		return configSetMsg{row: row, err: err, saved: true}
-	}
+	return m.saveCmd(configSetMsg{row: r.id, value: value})
 }
 
 func (m Model) resetCmd(r *settingRow) Cmd {
-	svc, key, row := m.o.Service, r.id, r.id
+	return m.saveCmd(configSetMsg{row: r.id, reset: true})
+}
+
+// saveCmd writes or resets one key and then reloads the configuration with the session context.
+func (m Model) saveCmd(msg configSetMsg) Cmd {
+	svc, ctx := m.o.Service, m.o.Context
 	return func() Msg {
-		err := svc.ConfigReset(key)
-		if err != nil {
-			return configSetMsg{row: row, err: err}
+		if msg.reset {
+			msg.err = svc.ConfigReset(msg.row)
+		} else {
+			msg.err = svc.ConfigSet(msg.row, msg.value)
 		}
-		_, err = svc.ReloadConfig(context.Background())
-		return configSetMsg{row: row, err: err, saved: true}
+		if msg.err != nil {
+			return msg
+		}
+		msg.saved = true
+		msg.res, msg.err = svc.ReloadConfig(ctx)
+		return msg
 	}
 }
 
-// onConfigSet shows the error under the row and keeps the old value, or reads the settings again so the new value
-// takes effect now (the keys the GUI consumes) or is shown with "Applies on next start".
-func (m Model) onConfigSet(msg configSetMsg) (Model, []Cmd) {
+// onConfigSet shows the error under the row and keeps the old value, or reads the settings again: the keys the GUI
+// consumes take effect now, and a value that waits is shown as pending.
+func (m Model) onConfigSet(msg configSetMsg, now time.Time) (Model, []Cmd) {
 	s := m.settings
-	errs := map[string]string{}
-	for k, v := range s.errs {
-		errs[k] = v
-	}
-	changed := map[string]bool{}
-	for k, v := range s.changed {
-		changed[k] = v
+	errs := maps.Clone(s.errs)
+	if errs == nil {
+		errs = map[string]string{}
 	}
 	if msg.err != nil {
 		f := m.report(msg.err, "settings")
-		messageKey := "ui.gui.settings.not_saved"
+		text := m.tr("ui.gui.settings.not_saved", map[string]any{"message": f.msg})
 		if msg.saved {
-			messageKey = "ui.config_saved_reload_failed"
+			text = m.tr("ui.config_saved_reload_failed", map[string]any{"message": f.msg})
 		}
-		errs[msg.row] = m.tr(messageKey, map[string]any{"message": f.msg}) + // the ref has a line of its own,
+		errs[msg.row] = text + // the ref has a line of its own,
 			"\n" + m.tr("ui.gui.error.code_ref", map[string]any{"code": f.code, "ref": f.ref}) // so a cut never takes it
-		s.errs, s.changed = errs, changed
+		s.errs = errs
+		if msg.saved { // the file holds the new value, so what was remembered about the row is old
+			s.applied = withKey(s.applied, msg.row, false)
+			m.saved = savedAfter(m.saved, msg)
+		}
 		if s.ed != nil && s.ed.kind != edMargin { // the working copy may be wrong now: close the editor, the list shows the truth
 			s.ed = nil
 		}
 		m.settings = s
+		if msg.saved {
+			m = m.showReloadFailure(f, text, now)
+		}
 		return m, []Cmd{configCmd(m.o.Service)}
 	}
 	delete(errs, msg.row)
-	if r := m.settingRowByID(msg.row); r != nil && r.nextRun {
-		changed[msg.row] = true
-	}
-	s.errs, s.changed = errs, changed
+	s.errs, s.applied = errs, withKey(s.applied, msg.row, slices.Contains(msg.res.Applied, msg.row))
 	m.settings = s
+	m.saved = savedAfter(m.saved, msg)
 	return m, []Cmd{configCmd(m.o.Service)}
 }
 
@@ -340,7 +362,7 @@ func (m Model) onSettingsAction(a input.Action, now time.Time) (Model, []Cmd) {
 	case input.Confirm:
 		return m.editRow(row, ro, now)
 	case input.Download: // X resets a value that comes from the file
-		if m.rowSource(row) == "file" && row.kind != kindCache && row.kind != kindInfo {
+		if !ro && m.canReset(row) {
 			return m, []Cmd{m.resetCmd(row)}
 		}
 		return m, nil
@@ -390,6 +412,12 @@ func (m Model) changeInPlace(r *settingRow, right bool) (Model, []Cmd) {
 	return m, nil
 }
 
+// canReset says whether X resets a row: its value comes from the file, or the file holds one that still waits.
+func (m Model) canReset(r *settingRow) bool {
+	s, ok := m.setting(r.id)
+	return ok && (string(s.Source) == "file" || s.Pending)
+}
+
 // editRow is A on a row.
 func (m Model) editRow(r *settingRow, ro bool, now time.Time) (Model, []Cmd) {
 	switch r.kind {
@@ -417,6 +445,12 @@ func (m Model) editRow(r *settingRow, ro bool, now time.Time) (Model, []Cmd) {
 		m.settings.ed = &settingsEditor{kind: edMargin, row: r.id, pct: pct, opened: pct}
 	case kindCache:
 		return m.askClearCache(now), nil
+	case kindReload:
+		if m.settings.reloading {
+			return m, nil
+		}
+		m.settings.reloading = true
+		return m, []Cmd{m.reloadCmd()}
 	case kindInfo:
 		if r.id == "about" {
 			m.logFile = m.logPath()
@@ -429,7 +463,12 @@ func (m Model) editRow(r *settingRow, ro bool, now time.Time) (Model, []Cmd) {
 // languageList is the preferred languages as the service has them.
 func (m Model) languageList() []string {
 	s, _ := m.setting("download.prefer.languages")
-	switch v := s.Value.(type) {
+	return tokenList(s.Value)
+}
+
+// tokenList reads a list setting.
+func tokenList(value any) []string {
+	switch v := value.(type) {
 	case []string:
 		return slices.Clone(v)
 	case string:
@@ -701,9 +740,11 @@ func (m Model) applySettings(list []app.Setting) Model {
 		case "download.prefer.size":
 			m.o.Prefer.Size = app.SizePref(map[string]string{"smallest": "smallest", "largest": "largest"}[value])
 		case "download.prefer.languages":
-			if l, ok := s.Value.([]string); ok {
-				m.o.Prefer.Languages = slices.Clone(l)
-			}
+			m.o.Prefer.Languages = tokenList(s.Value)
+		case "download.prefer.formats":
+			m.o.Prefer.Formats = tokenList(s.Value)
+		case "download.prefer.sources":
+			m.o.Prefer.Sources = tokenList(s.Value)
 		}
 	}
 	return m

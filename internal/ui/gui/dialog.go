@@ -39,6 +39,7 @@ const (
 	dialogExported                          // where the bundle is, or why there is none: one OK button
 	dialogUpdate                            // install the verified update?
 	dialogUpdated                           // the update is installed: close and open again
+	dialogReloadFailed                      // the configuration was not reloaded: one OK button
 )
 
 type dialogButton struct {
@@ -116,7 +117,7 @@ func (m Model) activateDialog(id string, now time.Time) (Model, []Cmd) {
 			return m.startExport(now)
 		}
 		return m, nil
-	case dialogExported:
+	case dialogExported, dialogReloadFailed:
 		return m, nil
 	case dialogUpdate:
 		return m.decideUpdate(id == btnUpdate)

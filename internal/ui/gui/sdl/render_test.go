@@ -315,7 +315,7 @@ var renderScenes = []scene{
 	}},
 	{name: "history-empty", what: "T-78: History with nothing in it", expect: []string{"No downloads yet. Search for a game to start."}, svc: func() *guitest.Fake { s := renderCatalog(); s.Records = nil; return s }, steps: func(p *player) { p.openFromMenu(2) }},
 	{name: "settings", what: "T-78: Settings, first page", expect: []string{"› Settings", "Concurrent downloads", "Preferred languages", "En, Pt"}, steps: func(p *player) { p.openFromMenu(3) }},
-	{name: "settings-scrolled", what: "T-78: Settings, last page (Storage and system, About)", expect: []string{"Confirm large downloads", "Cache", "84.0 MB", "About", "More settings: run \"mothdex config list\" over SSH."}, steps: func(p *player) { p.openFromMenu(3); p.repeat(input.Down, 12) }},
+	{name: "settings-scrolled", what: "T-78: Settings, last page (Storage and system, About, Reload configuration)", expect: []string{"Cache", "84.0 MB", "About", "Reload configuration", "More settings: run \"mothdex config list\" over SSH."}, steps: func(p *player) { p.openFromMenu(3); p.repeat(input.Down, 13) }},
 	{name: "settings-choice", what: "T-78: the list of a choice row", expect: []string{"Skip", "Rename"}, steps: func(p *player) { p.openFromMenu(3); p.press(input.Down); p.press(input.Confirm) }},
 	{name: "settings-languages", what: "T-78: the ordered list of preferred languages", expect: []string{"En", "Pt", "+ Add"}, steps: func(p *player) { p.openFromMenu(3); p.repeat(input.Down, 3); p.press(input.Confirm) }},
 	{name: "settings-language-item", what: "T-78: Move up, Move down, Remove for one language", expect: []string{"Move down", "Remove"}, steps: func(p *player) {
@@ -357,7 +357,7 @@ var renderScenes = []scene{
 	{name: "history-ru", lang: "ru_ru", what: "T-78: History in ru_ru", expect: []string{"История", "Неверный размер файла"}, steps: func(p *player) { p.openFromMenu(2) }},
 	{name: "settings-es", lang: "es_es", what: "T-78: Settings in es_es: long labels wrap, none is cut", expect: []string{"Ajustes", "Descargas simultáneas"}, steps: func(p *player) { p.openFromMenu(3) }},
 	{name: "settings-ru", lang: "ru_ru", what: "T-78: Settings in ru_ru, the longest labels", expect: []string{"Настройки", "Одновременных загрузок"}, steps: func(p *player) { p.openFromMenu(3) }},
-	{name: "settings-ru-scrolled", lang: "ru_ru", what: "T-78: Settings in ru_ru, last page", expect: []string{"Подтверждать большие загрузки"}, steps: func(p *player) { p.openFromMenu(3); p.repeat(input.Down, 12) }},
+	{name: "settings-ru-scrolled", lang: "ru_ru", what: "T-78: Settings in ru_ru, last page", expect: []string{"Подтверждать большие загрузки", "Перезагрузить конфигурацию"}, steps: func(p *player) { p.openFromMenu(3); p.repeat(input.Down, 13) }},
 	{name: "pad-none", what: "T-80: no controller: the warn toast and the No controller badge in the top bar", expect: []string{"No controller", "Connect a controller. On a keyboard: arrows, Enter, Esc."}, steps: func(p *player) { p.send(gui.PadsMsg{}) }},
 	{name: "pad-none-ru", lang: "ru_ru", what: "T-80: the same in ru_ru (the longest badge and sentence)", expect: []string{"Нет контроллера", "Подключите контроллер."}, steps: func(p *player) { p.send(gui.PadsMsg{}) }},
 	{name: "pad-unmapped", what: "T-80: a joystick SDL has no mapping for: the toast names it and points to About", expect: []string{"No controller", "Controller not recognized: Mystery Gamepad. See Settings › About."}, steps: func(p *player) {

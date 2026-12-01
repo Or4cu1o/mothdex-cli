@@ -512,7 +512,7 @@ func (s searchScreen) infoLine(rt *shared, w int) string {
 	profile := clean(rt.svc.ActiveProfile().ID)
 	left := rt.T("ui.tui.search.profile", i18n.Args{"profile": profile})
 	if rt.dbKnown {
-		left = rt.N("ui.tui.search.entries", int(rt.dbTotal), i18n.Args{"count": rt.num.Sprintf("%d", rt.dbTotal)}) + " · " + left
+		left = rt.N("ui.tui.search.entries", int(rt.dbTotal), i18n.Args{"count": rt.numbers().Sprintf("%d", rt.dbTotal)}) + " · " + left
 	}
 	button := s.bracket(rt, s.at == fRandom, rt.T("ui.tui.search.random", nil))
 	gap := w - cells(left) - cells(button)
