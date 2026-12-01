@@ -7,15 +7,29 @@ import (
 	"time"
 )
 
-// Regression for cli#125: only a driver that SDL can really block on is left to SDL_WaitEventTimeout, which
-// everywhere else wakes every millisecond.
-func TestDriverSleeps(t *testing.T) {
-	for driver, want := range map[string]bool{
-		"x11": true, "wayland": true, "windows": true,
-		"KMSDRM": false, "offscreen": false, "dummy": false, "mali": false, "": false,
+// Regression for cli#125: on Linux only a wait SDL can really block in is left to SDL_WaitEventTimeout, which
+// otherwise wakes every millisecond. Windows is always left to SDL, so an XInput pad loses no short press.
+func TestSDLWaits(t *testing.T) {
+	for _, c := range []struct {
+		goos, driver string
+		joysticks    int
+		want         bool
+	}{
+		{"linux", "x11", 0, true},
+		{"linux", "wayland", 0, true},
+		{"linux", "x11", 1, false},
+		{"linux", "wayland", 1, false},
+		{"linux", "KMSDRM", 0, false},
+		{"linux", "offscreen", 0, false},
+		{"linux", "dummy", 1, false},
+		{"linux", "mali", 0, false},
+		{"linux", "", 0, false},
+		{"windows", "windows", 0, true},
+		{"windows", "windows", 1, true},
+		{"windows", "dummy", 1, true},
 	} {
-		if got := driverSleeps(driver); got != want {
-			t.Errorf("driverSleeps(%q) = %v, want %v", driver, got, want)
+		if got := sdlWaits(c.goos, c.driver, c.joysticks); got != c.want {
+			t.Errorf("sdlWaits(%q, %q, %d) = %v, want %v", c.goos, c.driver, c.joysticks, got, c.want)
 		}
 	}
 }

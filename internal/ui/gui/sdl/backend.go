@@ -58,12 +58,12 @@ type Backend struct {
 
 	wakeType uint32
 	ev       *Event
-	// driverSleeps and lastEvent set how waitEvent waits: see wait.go.
-	driverSleeps bool
-	lastEvent    time.Time
-	layout       gdraw.Layout
-	haveLayout   bool
-	blend        int32 // the draw blend mode last set
+	// videoDriver and lastEvent set how waitEvent waits: see wait.go.
+	videoDriver string
+	lastEvent   time.Time
+	layout      gdraw.Layout
+	haveLayout  bool
+	blend       int32 // the draw blend mode last set
 
 	pads    map[int32]Controller
 	padType map[int32]input.ControllerType
@@ -127,7 +127,7 @@ func OpenBackend(lib *Library, font *text.Font, o BackendOptions) (b *Backend, e
 	if o.Driver != "" && lib.CurrentVideoDriver() != o.Driver {
 		return nil, fmt.Errorf("the video driver %q was asked for and SDL chose %q", o.Driver, lib.CurrentVideoDriver())
 	}
-	b.driverSleeps = driverSleeps(lib.CurrentVideoDriver())
+	b.videoDriver = lib.CurrentVideoDriver()
 	b.addMappings(o.Mappings)
 
 	// Only up to here is a failure the screen's: what fails once the window and its renderer exist is not.
