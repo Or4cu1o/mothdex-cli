@@ -114,7 +114,7 @@ done
 
 # Even a link at the very random name (a stubbed source) is refused by the check and the noclobber write.
 SUFFIX_X=cccccccccccccccc
-for name in .mothdex.new .mothdex-gui.new .mothdex-licenses.new .mothdex-install.json.new; do
+for name in .mothdex-exec-test .mothdex.new .mothdex-gui.new .mothdex-licenses.new .mothdex-install.json.new; do
   victim='file'
   if [ $name = .mothdex-licenses.new ]; then victim=dir; fi
   reset_share "batocera-at-the-name-$name"
@@ -205,19 +205,8 @@ check "no folder created behind the link" absent /tmp/ex-dir/roms/ports
 check "launcher skipped" out_has "launcher skipped"
 chmod 0755 /userdata
 
-# No exec test and no chmod in an exception folder: what the mount gives is checked on the staged file, and a noexec
-# mount is read from the mount table.
-reset_share batocera-no-exec-test
-fs_batocera
-share $BATO_BIN
-ln -s /tmp/ex-victim $BATO_BIN/.mothdex-exec-test.$SUFFIX_X
-make_ex_victim file
-FAKE_FSTYPE=ntfs3
-FAKE_SUFFIX=$SUFFIX_X
-export FAKE_FSTYPE FAKE_SUFFIX
-inst --no-gui --bin-dir $BATO_BIN --version v1.3.0
-check "no probe file is staged, so its name does not matter" rc_is 0
-check "installed" cli_executable
+# Nothing is executed or chmodded to learn whether an exception folder can run programs: the mount table and the mode a
+# new file comes out with say so. With --bin-dir the install is refused with the reason.
 for case_name in no-mount-exec noexec-mount; do
   reset_share "batocera-$case_name"
   fs_batocera
@@ -227,12 +216,12 @@ for case_name in no-mount-exec noexec-mount; do
   if [ $case_name = no-mount-exec ]; then
     FAKE_NO_MOUNT_EXEC=1
     export FAKE_NO_MOUNT_EXEC
-    why="does not make files executable"
+    why="does not make new files executable"
   else
     printf '%s\n' "20 1 179:1 / /userdata rw,noexec - exfat /dev/mmcblk0p2 rw" >"$MOUNTS"
     FAKE_MOUNTINFO=$MOUNTS
     export FAKE_MOUNTINFO
-    why="cannot install into"
+    why="it is mounted noexec"
   fi
   : >"$FAKE_LOG.chmod"
   inst --bin-dir $BATO_BIN --version v1.3.0
@@ -251,6 +240,20 @@ export FAKE_FSTYPE FAKE_MOUNTINFO
 inst --no-gui --version v1.3.0
 check "default bin_dir mounted noexec: falls back" rc_is 0
 check "installed in the fallback" test -x "$HOME/.local/bin/mothdex"
+check "says it fell back, as before" out_has "$BATO_BIN cannot run programs (noexec or no permission bits): using $HOME/.local/bin"
+check "and why" out_has "it is mounted noexec"
+reset_share batocera-no-mount-exec-falls-back
+fs_batocera
+share $BATO_BIN
+FAKE_FSTYPE=exfat
+FAKE_NO_MOUNT_EXEC=1
+export FAKE_FSTYPE FAKE_NO_MOUNT_EXEC
+inst --version v1.3.0
+check "default bin_dir without the exec bit: falls back" rc_is 0
+check "CLI and GUI in the fallback" test -x "$HOME/.local/bin/mothdex" -a -x "$HOME/.local/bin/mothdex-gui"
+check "says it fell back, as before" out_has "$BATO_BIN cannot run programs (noexec or no permission bits): using $HOME/.local/bin"
+check "and why" out_has "does not make new files executable"
+check "nothing left in the share" test -z "$(ls -A $BATO_BIN)"
 for fst in exfat rocknix-exfat; do
   reset_share "no-chmod-$fst"
   if [ $fst = exfat ]; then

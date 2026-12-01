@@ -5,7 +5,7 @@
 if [ -n "${FAKE_FSTYPE:-}" ] && [ -z "${FAKE_NO_MOUNT_EXEC:-}" ]; then
   # $$ keeps naming this shell inside the substitution; its standard output is the staged file
   case $(readlink "/proc/$$/fd/1" 2>/dev/null) in
-    */.mothdex*.new.* | */.Mothdex.sh.*) /bin/chmod 0755 /proc/self/fd/1 ;;
+    */.mothdex*.new.* | */.mothdex-exec-test.* | */.Mothdex.sh.*) /bin/chmod 0755 /proc/self/fd/1 ;;
   esac
 fi
 if [ "${1:-}" = /proc/self/mountinfo ] && [ -n "${FAKE_MOUNTINFO:-}" ]; then

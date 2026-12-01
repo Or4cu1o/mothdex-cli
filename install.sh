@@ -514,12 +514,24 @@ named_dir_ok() {
 }
 
 # A bin_dir on NTFS/exFAT or a noexec mount cannot run the binary: prove it with a throwaway script.
-# In a folder trusted only by an exception nothing is written to find out: the mount table says whether it is noexec,
-# the staged binaries must come out executable, and the GUI is probed anyway.
+# In a folder trusted only by an exception nothing is executed or chmodded to find out: the mount table says whether it
+# is noexec, and an empty file written the safe way shows whether the mount gives new files the exec bit. EXEC_WHY says
+# what was found.
+EXEC_WHY=""
 can_exec_in() {
+  EXEC_WHY=""
   if [ "$BIN_EXC" -eq 1 ]; then
-    if on_noexec_mount "$1"; then return 1; fi
-    return 0
+    if on_noexec_mount "$1"; then EXEC_WHY="it is mounted noexec"; return 1; fi
+    stage_write "$1/.mothdex-exec-test" cat /dev/null || { EXEC_WHY="a file cannot be written there safely"; return 1; }
+    NEWFILE=$STAGE
+    rc=0
+    if [ ! -x "$STAGE" ]; then
+      rc=1
+      EXEC_WHY="it does not make new files executable (see its mount options)"
+    fi
+    rm -f "$STAGE"
+    NEWFILE=""
+    return $rc
   fi
   probe="$1/.mothdex-exec-test.$$"
   if ! printf '#!/bin/sh\nexit 0\n' 2>/dev/null >"$probe"; then return 1; fi
@@ -767,9 +779,10 @@ EOF
 stage_executable() {
   if [ "$BIN_EXC" -eq 1 ]; then
     stage_write "$BIN_DIR/$2" cat "$1" || die "cannot write safely into $BIN_DIR"
-    if [ ! -x "$STAGE" ]; then
+    # in a dry run the GUI probe reports it, as for any folder
+    if [ "$DRY_RUN" -eq 0 ] && [ ! -x "$STAGE" ]; then
       rm -f "$STAGE"
-      die "$BIN_DIR does not make files executable (see its mount options); pass --bin-dir"
+      die "$BIN_DIR does not make new files executable (see its mount options); pass --bin-dir"
     fi
   else
     STAGE="$BIN_DIR/$2.$$"
@@ -1721,11 +1734,11 @@ if ! bin_dir_usable "$BIN_DIR"; then
   fallback=""
   if [ -z "$BIN_DIR_OPT" ] && [ -n "${HOME:-}" ]; then fallback="$HOME/.local/bin"; fi
   if [ -z "$fallback" ] || [ "$fallback" = "$BIN_DIR" ]; then
-    die "cannot install into $BIN_DIR (not writable or cannot run programs); pass --bin-dir"
+    die "cannot install into $BIN_DIR (not writable or cannot run programs${EXEC_WHY:+: $EXEC_WHY}); pass --bin-dir"
   fi
-  warn "$BIN_DIR cannot run programs (noexec or no permission bits): using $fallback"
+  warn "$BIN_DIR cannot run programs (noexec or no permission bits): using $fallback${EXEC_WHY:+ ($EXEC_WHY)}"
   BIN_DIR=$fallback
-  bin_dir_usable "$BIN_DIR" || die "cannot install into $BIN_DIR either; pass --bin-dir"
+  bin_dir_usable "$BIN_DIR" || die "cannot install into $BIN_DIR either${EXEC_WHY:+ ($EXEC_WHY)}; pass --bin-dir"
 fi
 
 if [ "$BIN_EXC" -eq 1 ]; then refuse_folders_at_final_names; fi
