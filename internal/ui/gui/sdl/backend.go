@@ -56,11 +56,14 @@ type Backend struct {
 	images   *lru[uint64, Texture]
 	placed   []text.Placed
 
-	wakeType   uint32
-	ev         *Event
-	layout     gdraw.Layout
-	haveLayout bool
-	blend      int32 // the draw blend mode last set
+	wakeType uint32
+	ev       *Event
+	// videoDriver and lastEvent set how waitEvent waits: see wait.go.
+	videoDriver string
+	lastEvent   time.Time
+	layout      gdraw.Layout
+	haveLayout  bool
+	blend       int32 // the draw blend mode last set
 
 	pads    map[int32]Controller
 	padType map[int32]input.ControllerType
@@ -124,6 +127,7 @@ func OpenBackend(lib *Library, font *text.Font, o BackendOptions) (b *Backend, e
 	if o.Driver != "" && lib.CurrentVideoDriver() != o.Driver {
 		return nil, fmt.Errorf("the video driver %q was asked for and SDL chose %q", o.Driver, lib.CurrentVideoDriver())
 	}
+	b.videoDriver = lib.CurrentVideoDriver()
 	b.addMappings(o.Mappings)
 
 	// Only up to here is a failure the screen's: what fails once the window and its renderer exist is not.
@@ -626,7 +630,7 @@ func (b *Backend) Wait(timeout time.Duration) (input.Incoming, bool) {
 			// a deadline already past is "do not wait": a negative duration would mean "wait for ever" to SDL
 			ms = waitMillis(max(time.Until(deadline), 0))
 		}
-		if !b.lib.WaitEvent(b.ev, ms) {
+		if !b.waitEvent(ms) {
 			return input.Incoming{}, false
 		}
 		if b.ev.Type() == b.wakeType {
@@ -664,6 +668,7 @@ func (b *Backend) popPending() (input.Incoming, bool) {
 	}
 	ev := b.pending[0]
 	b.pending = b.pending[1:]
+	b.lastEvent = time.Now()
 	return ev, true
 }
 
