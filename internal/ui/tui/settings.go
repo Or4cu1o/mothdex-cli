@@ -19,8 +19,8 @@ const (
 	settingSourceW = 8
 	cacheKey       = "cache"  // a row that is an action, not a setting
 	reloadKey      = "reload" // the row of "Reload configuration"
-	// idleRecheck is how long after a job ends the list is read again while a value is pending: the service applies
-	// the idle values right after it reports the job.
+	// idleRecheck is how long after the last job ends the list is read again while a value is pending: the service
+	// applies the idle values right after it reports the job.
 	idleRecheck = 250 * time.Millisecond
 )
 
@@ -106,7 +106,8 @@ type (
 		err        error
 		saved      bool
 	}
-	settingsRefreshMsg struct{}
+	// settingsRefreshMsg is the deadline of a reread; only the one of the latest job to end counts.
+	settingsRefreshMsg struct{ tok int64 }
 	cacheClearedMsg    struct{ err error }
 )
 
@@ -130,6 +131,7 @@ type settingsScreen struct {
 	edit     *settingEdit
 	askCache bool
 	report   *reloadReport // the result of a reload, over the list
+	recheck  int64         // the deadline of the reread that follows a job that ended
 }
 
 func newSettings() settingsScreen {
@@ -185,10 +187,13 @@ func (s settingsScreen) update(msg tea.Msg, rt *shared) (screen, tea.Cmd) {
 		return s.onReload(msg, rt)
 	case jobEndedMsg:
 		if s.anyPending() {
-			return s, rt.after(idleRecheck, settingsRefreshMsg{})
+			s.recheck = rt.token() // each job that ends starts the deadline again
+			return s, rt.after(idleRecheck, settingsRefreshMsg{tok: s.recheck})
 		}
 	case settingsRefreshMsg:
-		return s.load(rt)
+		if msg.tok == s.recheck {
+			return s.load(rt)
+		}
 	case cacheClearedMsg:
 		if msg.err != nil {
 			f := rt.failureOf(msg.err)

@@ -23,9 +23,11 @@ type reloadSvc struct {
 	err      error
 	onReload func(list []app.Setting)
 	sets     []string
+	lists    int // ConfigList calls
 }
 
 func (f *reloadSvc) ConfigList() ([]app.Setting, error) {
+	f.lists++
 	return append([]app.Setting(nil), f.list...), nil
 }
 
@@ -184,4 +186,68 @@ func TestAReloadedLanguageRedrawsTheScreen(t *testing.T) {
 	mustShow(t, h, "Configuração recarregada", "Aplicado")
 	h.keys("esc")
 	mustShow(t, h, "Recarregar configuração", "Downloads simultâneos")
+}
+
+// Review R-192 S1: the answer of a reload must not close what the person opened while it was in flight.
+func TestAReloadThatAnswersLateKeepsWhatWasOpened(t *testing.T) {
+	refused := &app.Error{Code: app.CodeInvalidConfig, Message: "refused", Args: map[string]any{"key": "api.timeout", "value": "bad", "source": "file"}}
+	for _, c := range []struct {
+		name  string
+		open  []string
+		err   error
+		toast string
+	}{
+		{"a field", []string{"down", "enter", "ctrl+u", "5"}, nil, "Configuration reloaded"},
+		{"a list", []string{"down", "down", "enter", "down"}, nil, "Configuration reloaded"},
+		{"the cache question", []string{"G", "up", "enter"}, nil, "Configuration reloaded"},
+		{"a field, and the file is refused", []string{"down", "enter", "ctrl+u", "5"}, refused, "Invalid setting"},
+	} {
+		h, svc := reloadHarness(t)
+		svc.err = c.err
+		answer := reloadCmd(h.m.env) // asked for, not answered yet
+		h.keys(c.open...)
+		before := h.m.top().(settingsScreen)
+		h.send(answer())
+		after := h.m.top().(settingsScreen)
+		if after.report != nil || after.askCache != before.askCache || (after.edit == nil) != (before.edit == nil) {
+			t.Errorf("%s: the answer replaced what was open (report %v, question %v, editor %v)", c.name, after.report, after.askCache, after.edit)
+			continue
+		}
+		if e := after.edit; e != nil && (e.in.Value() != before.edit.in.Value() || e.enumAt != before.edit.enumAt) {
+			t.Errorf("%s: the editor changed: %q, %d", c.name, e.in.Value(), e.enumAt)
+		}
+		if !strings.Contains(h.m.toast.text, c.toast) {
+			t.Errorf("%s: toast %q, want %q", c.name, h.m.toast.text, c.toast)
+		}
+	}
+}
+
+// Review R-192 S2: a batch of jobs that end together reads the settings once, after the last one.
+func TestJobsThatEndTogetherReadTheSettingsOnce(t *testing.T) {
+	var timers []tea.Msg
+	h, svc := reloadHarness(t, func(e *env) {
+		e.after = func(_ time.Duration, msg tea.Msg) tea.Cmd {
+			if _, ok := msg.(settingsRefreshMsg); ok {
+				timers = append(timers, msg)
+			}
+			return nil
+		}
+	})
+	svc.set("download.concurrency", func(s *app.Setting) { s.Pending = true })
+	h.keys("r")
+	h.keys("esc")
+	for _, id := range []string{"1", "2", "3"} {
+		h.job(id, string(app.StateDone))
+	}
+	read := svc.lists
+	for _, msg := range timers[:len(timers)-1] {
+		h.send(msg)
+	}
+	if svc.lists != read {
+		t.Fatalf("%d reads before the last deadline", svc.lists-read)
+	}
+	h.send(timers[len(timers)-1])
+	if len(timers) != 3 || svc.lists != read+1 {
+		t.Errorf("%d timers, %d reads, want 3 and 1", len(timers), svc.lists-read)
+	}
 }
