@@ -374,7 +374,7 @@ confirms each one on a named system and device:
 | B24 | `/mnt/mmc/MUOS/application/Mothdex` survives a `.muxupd` update (T-136 B-M7) | muOS | sentinel file across an update |
 | B25 | Knulli is detected as `batocera` and its layout works | Knulli | `mothdex profile show`; one download and the Port |
 | B26 | Whether ROCKNIX's Samba share exposes `roms` (and `ports`) writable by default, and to whom | ROCKNIX | the default share config; a write test from another machine on a private network |
-| B27 | `set -C` refuses an existing name and `mv -T` exists in the shell and busybox of each image | ROCKNIX, muOS | `sh -c 'set -C; : > f; : > f'` fails; `mv -T a b` works |
+| B27 | The shell and busybox ash `noclobber` (`set -C`) of each image refuse an existing regular file (and, as on dash, follow a symlink and open a FIFO, which the unpredictable temp name covers); `mv -T` exists; `/dev/urandom` or `mktemp -u` works | ROCKNIX, muOS | `sh -c 'set -C; : > f; : > f'` fails; `ln -s /dev/null l; sh -c 'set -C; : > l'` result; `mv -T a b` works |
 
 Public reports keep library-path and mapping values redacted (IC-13); the steps above that read them are private.
 

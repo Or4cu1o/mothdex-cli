@@ -94,7 +94,8 @@ while a per-profile list could miss a rename.
     card into `External-Ports` is caught.
 - **Scanned roots (T-138b).** A path is a launcher path when it is, or lies inside, `<scanned root>/<name>` for any
   listed name. The check covers every scanned root of the profile, not only the matched ROM root. A new optional
-  field, `roms.scanned_roots` (absolute paths, additive to `schema: 1`), lists them; it defaults to `[roms.root]`.
+  field, `roms.scanned_roots` (absolute paths, additive to `schema: 1`), lists them; it defaults to `[roms.root]`, and `roms.root` is **always** included, even when a
+  profile or a user override sets the list without it (T-138c).
   - `rocknix`: `/storage/roms`, `/storage/games-internal/roms`, `/storage/games-external/roms` (the bind or overlay
     sources, T-136 R10).
   - `muos`: `/mnt/usb/ROMS`, `/mnt/sdcard/ROMS`, `/mnt/mmc/ROMS` (the union, T-136 M9), plus `/mnt/union/ROMS` ⚠.
@@ -191,14 +192,27 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     3. the dir is exactly `/storage/roms/ports` after `realpath`, and no component of it is a symlink;
     4. it is owned by root, with mode `0777` or `1777` (the tmpfiles `d … 0777` that ROCKNIX re-applies at boot; the
        installer never chmods it);
-    5. the `dir_safe` ancestor rule still holds: no ancestor of it is writable by others unless sticky. The same goes
-       for the ancestors of the mount sources behind `/storage/roms` (`/storage/games-internal/roms`,
-       `/storage/games-external/roms`, read from `/proc/self/mountinfo`). Otherwise the dir is refused. If B15 shows
-       that these ancestors are `0777` on real devices, ROCKNIX gets no launcher until a new decision.
+    5. the `dir_safe` ancestor rule still holds: no ancestor of it is writable by others unless sticky. This is also
+       checked, always, on the fixed sources `/storage/games-internal/roms` and `/storage/games-external/roms` and
+       their ancestors, when they exist. Otherwise the dir is refused. If B15 shows that these ancestors are `0777` on
+       real devices, ROCKNIX gets no launcher until a new decision.
+    6. **mountinfo only fails closed (T-138c).** The installer never derives a source path from
+       `/proc/self/mountinfo`: for a bind mount, field 4 is a path inside the source filesystem, and an overlay's
+       `lowerdir`/`upperdir` sit in the super options with comma and octal escapes. It reads the `/storage/roms` entry
+       only to refuse the launcher in any of these cases:
+       - the entry is missing or cannot be parsed;
+       - it contains an octal escape (`\0NN`), which the installer does not unescape;
+       - it names a source other than the two fixed ones.
+    7. `/storage/roms/ports` is not itself a mount point: its device (`stat -c %d`) equals that of `/storage/roms`,
+       or of the known source it resolves to, and mountinfo has no entry for it (T-138c).
 
     **Write procedure** (no step touches the target by path after the rename):
-    - Pick a random temp name in the dir, then create and write it in one `open` with `O_EXCL` (`set -C` before
-      `printf > "$tmp"`). A planted name or symlink makes the write fail, and the launcher is then skipped.
+    - **Unpredictable temp name (T-138c):** `.Mothdex.sh.` plus at least 10 characters `[a-z0-9]` read from
+      `/dev/urandom`, or `mktemp -u` with at least 10 `X`. Never a PID, a timestamp or a counter. When neither source
+      works, the launcher is skipped.
+    - Write it with `set -C` set (`printf > "$tmp"`). `set -C` refuses **only an existing regular file**: dash, bash
+      and busybox ash follow an existing symlink and open a FIFO without `O_EXCL`. So the protection against a planted
+      symlink, FIFO or device is the unpredictable name. On a write error, the launcher is skipped.
     - No `chmod`: `runemu.sh` runs `bash <file>` and sets `+x` itself (T-136 R19).
     - Rename with no-target-directory semantics: `mv -T -f "$tmp" "$dir/Mothdex.sh"`. The installer checks once, in its
       own private temp dir, that `mv -T` works. When it does not, the launcher is skipped with a warning.
@@ -209,7 +223,9 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     other world-writable dir is still refused.
   - **Marker check (T-138b).** Before reading a launcher's marker (`has_marker`, rewrite and uninstall), the installer
     requires a regular file (`[ -f ] && [ ! -L ]`), so a FIFO, a directory or a symlink is never opened. A file
-    that fails the check is left alone. Removal is `rm -f` by name.
+    that fails the check is left alone. Removal is `rm -f` by name. Residual (accepted, T-138c): a FIFO swapped in
+    between the regular-file check and the marker read can hang the installer. Only someone who can already replace
+    the launcher can do this, so it is a denial of service and nothing more.
   - **Warning (T-138b).** Like the FAT exception, the named exception prints: "Any process, or a network share client,
     that can write /storage/roms/ports can replace Mothdex.sh, which EmulationStation runs as root."
   - **Residual risk (accepted, T-138a, T-138b):** a local process or a writable network share can replace
