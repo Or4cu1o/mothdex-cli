@@ -104,6 +104,7 @@ errors:
     message: 'No screen to open the window on.'
     hint: 'Open it from your frontend or a graphical session, or pass --driver, or use "mothdex tui".'
 ui:
+  config_saved_reload_failed: 'Saved, but configuration reload failed: {message}'
   logs:
     code: 'code'
     log: 'log'

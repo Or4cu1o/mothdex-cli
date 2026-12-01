@@ -905,3 +905,7 @@ func TestRetryNeverQueuesTheSameFailedJobsTwice(t *testing.T) {
 		t.Fatalf("the retried job must leave the finished list:\n%s", h.view())
 	}
 }
+
+func (f *fakeSvc) ReloadConfig(context.Context) (app.ReloadResult, error) {
+	return app.ReloadResult{}, nil
+}

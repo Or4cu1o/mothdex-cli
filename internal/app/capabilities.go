@@ -32,38 +32,70 @@ func (s *Service) CacheClear(ns ...string) error {
 
 // ConfigSource says where settings come from.
 type ConfigSource struct {
-	File    string            // config file path ("" = none)
-	Environ []string          // KEY=VALUE, as os.Environ()
-	Flags   map[string]string // config key -> raw value from command flags
+	File       string                       // config file path ("" = none)
+	Environ    []string                     // KEY=VALUE, as os.Environ()
+	Flags      map[string]string            // config key -> raw value from command flags
+	Selections config.StartupSelections     // captured raw startup selectors
+	Force      bool                         // startup overwrite grant, never promoted by reload
+	ReadFile   func(string) ([]byte, error) // optional file reader for tests
+	Initial    *config.Result               // exact validated startup result from composition
 }
 
-// loadConfig reads the effective settings. Reads use Force so that a file holding
-// download.on_exists=overwrite can still be shown, fixed or reset: only a download refuses it.
-func (s *Service) loadConfig() (config.Result, error) {
-	res, err := config.Load(config.Options{File: s.cfg.File, Environ: s.cfg.Environ, Flags: s.cfg.Flags, Force: true})
-	if err != nil {
-		return config.Result{}, ConfigError(err)
+// configSnapshot initializes repair-only services with Force so a stored overwrite can
+// still be shown and fixed. Normal composition supplies the exact startup result.
+func (s *Service) configSnapshot() (*settingsSnapshot, error) {
+	if snap := s.settings.Load(); snap != nil {
+		return snap, nil
 	}
-	return res, nil
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	return s.configSnapshotLocked()
 }
 
-// ConfigGet returns one effective value with its source.
-func (s *Service) ConfigGet(key string) (Setting, error) {
-	res, err := s.loadConfig()
-	if err != nil {
-		return Setting{}, err
+func (s *Service) configSnapshotLocked() (*settingsSnapshot, error) {
+	if snap := s.settings.Load(); snap != nil {
+		return snap, nil
 	}
-	st, gerr := res.Get(key)
-	return st, ConfigError(gerr)
-}
-
-// ConfigList returns every effective value.
-func (s *Service) ConfigList() ([]Setting, error) {
-	res, err := s.loadConfig()
+	snap, err := s.readConfigSnapshot()
 	if err != nil {
 		return nil, err
 	}
-	return res.Settings(), nil
+	s.settings.Store(snap)
+	return snap, nil
+}
+
+func (s *Service) readConfigSnapshot() (*settingsSnapshot, error) {
+	res, err := config.Load(config.Options{File: s.cfg.File, ReadFile: s.cfg.ReadFile, Environ: s.cfg.Environ, Flags: s.cfg.Flags, Force: true})
+	if err != nil {
+		return nil, ConfigError(err)
+	}
+	return newSettingsSnapshot(res.WithStartupSelections(s.cfg.Selections)), nil
+}
+
+// ConfigGet returns the running value, source and computed pending status.
+func (s *Service) ConfigGet(key string) (Setting, error) {
+	snap, err := s.configSnapshot()
+	if err != nil {
+		return Setting{}, err
+	}
+	return snap.setting(key)
+}
+
+// ConfigList returns the running values, including pending dynamic folder keys.
+func (s *Service) ConfigList() ([]Setting, error) {
+	snap, err := s.configSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Setting, 0)
+	for _, key := range snapshotKeys(snap.running, snap.desired) {
+		value, err := snap.setting(key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, nil
 }
 
 // ConfigSchema lists every key with its kind, allowed values, range and environment variable, in

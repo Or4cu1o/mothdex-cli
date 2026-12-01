@@ -81,8 +81,9 @@ type (
 		err   error
 	}
 	setDoneMsg struct {
-		key string
-		err error
+		key   string
+		err   error
+		saved bool
 	}
 	cacheClearedMsg struct{ err error }
 )
@@ -170,10 +171,15 @@ func (s settingsScreen) update(msg tea.Msg, rt *shared) (screen, tea.Cmd) {
 	return s, nil
 }
 
-// onSet closes the editor on success and reloads; on failure the editor stays open with the message.
+// onSet refreshes the running values on success. A write failure stays in the editor;
+// a reload failure closes it and reports that the value was saved.
 func (s settingsScreen) onSet(msg setDoneMsg, rt *shared) (screen, tea.Cmd) {
 	if msg.err != nil {
 		f := rt.failureOf(msg.err)
+		if msg.saved {
+			f.msg = rt.T("ui.config_saved_reload_failed", i18n.Args{"message": f.msg})
+			s.edit = nil
+		}
 		if s.edit != nil {
 			e := *s.edit
 			e.err = f.msg + " " + f.tag()
@@ -316,7 +322,11 @@ func setCmd(e *env, key, value string, reset bool) tea.Cmd {
 		} else {
 			err = e.svc.ConfigSet(key, value)
 		}
-		return setDoneMsg{key: key, err: err}
+		if err != nil {
+			return setDoneMsg{key: key, err: err}
+		}
+		_, err = e.svc.ReloadConfig(e.ctx)
+		return setDoneMsg{key: key, err: err, saved: true}
 	}
 }
 

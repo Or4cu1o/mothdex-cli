@@ -18,6 +18,8 @@ Command-line client for the [Mothdex](https://api.mothdex.net) API.
 - Search, entry details, random pick, platforms, regions and catalog statistics (API v1)
 - Resilient downloader: parallel files, retry with backoff, size validation, atomic move
 - Cache with TTL and size limit, request history
+- The app service supports explicit configuration reloads: live settings apply immediately, downloader settings wait
+  until idle, and restart settings stay pending. Shell, TUI and GUI sessions reload after saves; one-shot CLI setters only save the file.
 - Interactive shell, terminal UI and `mothdex gui` to open the installed gamepad interface
 - Grouped help with runnable examples: `mothdex --help`, `mothdex help config`, `mothdex help exit-codes` and [error recovery](docs/errors.md). Help follows `--lang` or `interface.language` in English and Brazilian Portuguese; other locales fall back to English
 - Per-system profiles (Batocera, Recalbox, EmuELEC, Lakka, RetroBat, EmuDeck, RetroDECK, generic; ROCKNIX and muOS are

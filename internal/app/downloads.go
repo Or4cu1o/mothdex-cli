@@ -92,15 +92,19 @@ type BatchResult struct {
 
 // DownloadConfig is the downloader part of the configuration.
 type DownloadConfig struct {
-	AllowedHosts    []string
-	Concurrency     int
-	OnExists        string // skip | rename | overwrite
-	SkipVerify      bool   // download.verify=false; the zero value verifies
-	AllowExecutable bool   // --allow-executable
-	Force           bool   // --force
-	Dir             string // download.dir
-	Confirm         bool   // interface.confirm_downloads: the size confirmation of downloader.md 3.2 step 6
-	ConfirmBytes    int64  // the threshold of that confirmation; 0 is 500 MiB
+	AllowedHosts                  []string
+	Concurrency                   int
+	MaxAttempts                   int
+	NotFoundRetries               *int // nil = proxy default; pointer to zero = no 404 retries
+	FirstByteTimeout, IdleTimeout time.Duration
+	MaxFileSize                   int64
+	OnExists                      string // skip | rename | overwrite
+	SkipVerify                    bool   // download.verify=false; the zero value verifies
+	AllowExecutable               bool   // --allow-executable
+	Force                         bool   // --force
+	Dir                           string // download.dir
+	Confirm                       bool   // interface.confirm_downloads: the size confirmation of downloader.md 3.2 step 6
+	ConfirmBytes                  int64  // the threshold of that confirmation; 0 is 500 MiB
 }
 
 // Env holds what the downloader needs from the machine.
@@ -129,6 +133,8 @@ type jobMeta struct {
 // downloads is the Downloads capability state of a Service.
 type downloads struct {
 	env       Env
+	settings  func() *settingsSnapshot // loaded under mu; owned by the service
+	onIdle    func()                   // called only after releasing mu
 	mu        sync.Mutex
 	roots     map[string]*rootEntry // by absolute destination root
 	jobs      map[JobID]*JobSnapshot
@@ -152,7 +158,7 @@ func (s *Service) EnableDownloads(env Env) error {
 		return errors.New("app: TempDir, DataDir and History are required for downloads")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.dl = &downloads{env: env, roots: map[string]*rootEntry{}, jobs: map[JobID]*JobSnapshot{}, meta: map[JobID]jobMeta{}, done: map[JobID]doneJob{}, subs: map[int]*subscriber{}, ctx: ctx, cancel: cancel}
+	s.dl = &downloads{env: env, settings: s.settings.Load, onIdle: s.applyPendingIdle, roots: map[string]*rootEntry{}, jobs: map[JobID]*JobSnapshot{}, meta: map[JobID]jobMeta{}, done: map[JobID]doneJob{}, subs: map[int]*subscriber{}, ctx: ctx, cancel: cancel}
 	return nil
 }
 
@@ -184,14 +190,19 @@ func (s *Service) Enqueue(ctx context.Context, reqs []DownloadRequest) ([]JobID,
 	for _, p := range plats.Value {
 		known[p.ID] = true
 	}
+	defaults := s.defaultPreference() // one live snapshot for the whole batch
 	plans := make([]plan, 0, len(reqs))
 	for _, r := range reqs {
-		p, err := s.planFor(ctx, r, known)
+		p, err := s.planFor(ctx, r, known, defaults)
 		if err != nil {
 			return nil, err
 		}
 		plans = append(plans, p)
 	}
+	// Network resolution is complete. Serialize only admission with reload.
+	s.reloadMu.Lock()
+	defer func() { s.reloadMu.Unlock(); s.applyPendingIdle() }()
+	s.applyPendingIdleLocked()
 	dls := make([]*proxy.Downloader, len(plans))
 	var undo []func()  // removes the directories this call created, when a later root fails to open
 	var built []string // roots whose Downloader this call built: nothing was queued on them yet
@@ -243,8 +254,8 @@ func (s *Service) Enqueue(ctx context.Context, reqs []DownloadRequest) ([]JobID,
 	return ids, nil
 }
 
-func (s *Service) planFor(ctx context.Context, r DownloadRequest, known map[string]bool) (plan, error) {
-	choices, err := s.Links(ctx, r.Ref, r.Link)
+func (s *Service) planFor(ctx context.Context, r DownloadRequest, known map[string]bool, defaults Preference) (plan, error) {
+	choices, err := s.links(ctx, r.Ref, r.Link, defaults)
 	if err != nil {
 		return plan{}, err
 	}
@@ -323,6 +334,7 @@ type rootEntry struct {
 // pruned only when that root is used again (a Downloader cleans its own root only).
 func (d *downloads) downloaderFor(root string, known map[string]bool) (*proxy.Downloader, error) {
 	d.mu.Lock()
+	cfg := d.downloadConfigLocked()
 	e, ok := d.roots[root]
 	if !ok {
 		e = &rootEntry{}
@@ -330,7 +342,7 @@ func (d *downloads) downloaderFor(root string, known map[string]bool) (*proxy.Do
 	}
 	d.mu.Unlock()
 	e.once.Do(func() {
-		dl, closers, err := d.build(root, known)
+		dl, closers, err := d.build(root, known, cfg)
 		d.mu.Lock()
 		if err == nil && d.ctx.Err() != nil { // Close ran during the build: nothing would release these handles
 			for _, c := range closers {
@@ -393,7 +405,7 @@ func (d *downloads) confiner(dest *proxy.RootFS) *proxy.Confiner {
 		ScannedRoots: roots, AllowExecutable: d.env.Download.AllowExecutable}
 }
 
-func (d *downloads) build(root string, known map[string]bool) (*proxy.Downloader, []io.Closer, error) {
+func (d *downloads) build(root string, known map[string]bool, cfg DownloadConfig) (*proxy.Downloader, []io.Closer, error) {
 	staging, err := proxy.OpenStagingFS(d.env.TempDir)
 	if err != nil {
 		return nil, nil, &Error{Code: CodeInternal, Message: "cannot open the staging directory", Cause: err}
@@ -408,7 +420,6 @@ func (d *downloads) build(root string, known map[string]bool) (*proxy.Downloader
 		return nil, nil, &Error{Code: CodeInvalidRequest, Message: "cannot open the destination root", Cause: err}
 	}
 	conf := d.confiner(dest)
-	cfg := d.env.Download
 	if cfg.OnExists == string(proxy.OnExistsOverwrite) && !cfg.Force {
 		_ = staging.Close()
 		_ = dest.Close()
@@ -421,7 +432,9 @@ func (d *downloads) build(root string, known map[string]bool) (*proxy.Downloader
 		DestRoot: root, OnEvent: d.onEvent,
 		Config: proxy.Config{
 			AllowedHosts: cfg.AllowedHosts, Concurrency: cfg.Concurrency, OnExists: proxy.OnExists(cfg.OnExists), SkipVerify: cfg.SkipVerify,
-			Platforms: known, AllowExecutable: cfg.AllowExecutable, Force: cfg.Force, NotFoundRetries: -1, ConfirmDownloads: cfg.Confirm, ConfirmBytes: cfg.ConfirmBytes,
+			Platforms: known, AllowExecutable: cfg.AllowExecutable, Force: cfg.Force,
+			MaxAttempts: cfg.MaxAttempts, NotFoundRetries: retryLimit(cfg.NotFoundRetries),
+			FirstByteTimeout: cfg.FirstByteTimeout, IdleTimeout: cfg.IdleTimeout, MaxFileSize: cfg.MaxFileSize, ConfirmDownloads: cfg.Confirm, ConfirmBytes: cfg.ConfirmBytes,
 		},
 	})
 	if err != nil {
@@ -533,6 +546,9 @@ func (d *downloads) collect(id JobID, results <-chan proxy.Result) {
 	}
 	d.finishLocked()
 	d.mu.Unlock()
+	if d.onIdle != nil {
+		d.onIdle()
+	}
 }
 
 // doneJob is what the service itself recorded about a finished download: SaveJobBoxart trusts this, never

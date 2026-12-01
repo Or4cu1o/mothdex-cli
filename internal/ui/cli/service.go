@@ -42,6 +42,7 @@ type Service interface {
 	ConfigSchema() []app.SettingSpec
 	ConfigSet(key, value string) error
 	ConfigReset(key string) error
+	ReloadConfig(context.Context) (app.ReloadResult, error)
 	ActiveProfile() app.ProfileInfo
 	DetectProfile(ctx context.Context) (app.ProfileInfo, error)
 	Close() error

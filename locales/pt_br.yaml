@@ -104,6 +104,7 @@ errors:
     message: 'Não há tela onde abrir a janela.'
     hint: 'Abra pelo frontend ou por uma sessão gráfica, passe --driver, ou use "mothdex tui".'
 ui:
+  config_saved_reload_failed: 'Salvo, mas a configuração não pôde ser recarregada: {message}'
   logs:
     code: 'código'
     log: 'log'

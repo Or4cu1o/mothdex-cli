@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -205,8 +206,9 @@ func (m Model) openSettings() (Model, []Cmd) {
 type (
 	// configSetMsg is the answer of ConfigSet or ConfigReset for one row.
 	configSetMsg struct {
-		row string
-		err error
+		row   string
+		err   error
+		saved bool
 	}
 	cacheStatsMsg struct {
 		total int64
@@ -231,12 +233,26 @@ func cacheStatsCmd(svc Service) Cmd {
 
 func (m Model) setCmd(r *settingRow, value string) Cmd {
 	svc, key, row := m.o.Service, r.id, r.id
-	return func() Msg { return configSetMsg{row: row, err: svc.ConfigSet(key, value)} }
+	return func() Msg {
+		err := svc.ConfigSet(key, value)
+		if err != nil {
+			return configSetMsg{row: row, err: err}
+		}
+		_, err = svc.ReloadConfig(context.Background())
+		return configSetMsg{row: row, err: err, saved: true}
+	}
 }
 
 func (m Model) resetCmd(r *settingRow) Cmd {
 	svc, key, row := m.o.Service, r.id, r.id
-	return func() Msg { return configSetMsg{row: row, err: svc.ConfigReset(key)} }
+	return func() Msg {
+		err := svc.ConfigReset(key)
+		if err != nil {
+			return configSetMsg{row: row, err: err}
+		}
+		_, err = svc.ReloadConfig(context.Background())
+		return configSetMsg{row: row, err: err, saved: true}
+	}
 }
 
 // onConfigSet shows the error under the row and keeps the old value, or reads the settings again so the new value
@@ -253,7 +269,11 @@ func (m Model) onConfigSet(msg configSetMsg) (Model, []Cmd) {
 	}
 	if msg.err != nil {
 		f := m.report(msg.err, "settings")
-		errs[msg.row] = m.tr("ui.gui.settings.not_saved", map[string]any{"message": f.msg}) + // the ref has a line of its own,
+		messageKey := "ui.gui.settings.not_saved"
+		if msg.saved {
+			messageKey = "ui.config_saved_reload_failed"
+		}
+		errs[msg.row] = m.tr(messageKey, map[string]any{"message": f.msg}) + // the ref has a line of its own,
 			"\n" + m.tr("ui.gui.error.code_ref", map[string]any{"code": f.code, "ref": f.ref}) // so a cut never takes it
 		s.errs, s.changed = errs, changed
 		if s.ed != nil && s.ed.kind != edMargin { // the working copy may be wrong now: close the editor, the list shows the truth

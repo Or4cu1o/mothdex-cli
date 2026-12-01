@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -56,14 +58,16 @@ type Options struct {
 
 // Service implements the catalog capability; later capabilities are added to the same type.
 type Service struct {
-	o       Options
-	session *session.Store
-	dl      *downloads
-	hist    *history.Store
-	cfg     ConfigSource
-	profMu  sync.RWMutex // guards profile
-	profile library.ProfileInfo
-	detect  func(context.Context) (library.ProfileInfo, error)
+	o        Options
+	session  *session.Store
+	dl       *downloads
+	hist     *history.Store
+	cfg      ConfigSource
+	reloadMu sync.Mutex // lock order: reloadMu, then downloads.mu
+	settings atomic.Pointer[settingsSnapshot]
+	profMu   sync.RWMutex // guards profile
+	profile  library.ProfileInfo
+	detect   func(context.Context) (library.ProfileInfo, error)
 
 	coverMu     sync.Mutex
 	coverFlight map[string]*coverCall
@@ -84,7 +88,13 @@ func New(o Options) (*Service, error) {
 	if o.PageSize < 1 || o.PageSize > maxPageSize {
 		o.PageSize = defaultPage
 	}
-	return &Service{o: o, hist: o.History, cfg: o.Config, profile: o.Profile, detect: o.Detect, session: session.New(o.Cache), coverFlight: map[string]*coverCall{}, coverFailed: map[string]bool{}}, nil
+	o.Config.Environ = slices.Clone(o.Config.Environ)
+	o.Config.Flags = maps.Clone(o.Config.Flags)
+	svc := &Service{o: o, hist: o.History, cfg: o.Config, profile: o.Profile, detect: o.Detect, session: session.New(o.Cache), coverFlight: map[string]*coverCall{}, coverFailed: map[string]bool{}}
+	if o.Config.Initial != nil {
+		svc.settings.Store(newSettingsSnapshot(*o.Config.Initial))
+	}
+	return svc, nil
 }
 
 // readThrough serves key from the cache when fresh, otherwise calls fetch and stores the answer;

@@ -104,7 +104,12 @@ func Open(_ context.Context, o Options) (*Session, error) {
 	if o.LogLevel != "" {
 		flags["log.level"] = o.LogLevel
 	}
-	res, err := config.Load(config.Options{File: file, Environ: os.Environ(), Flags: flags, Force: o.Force && !o.Session}) // a session never honors a start-up -f, so a stored overwrite is reported here
+	if o.NoColor {
+		flags["interface.color"] = "never"
+	}
+	selections := config.StartupSelections{Language: o.Lang, Profile: o.Profile}
+	environ := os.Environ()
+	res, err := config.Load(config.Options{File: file, Environ: environ, Flags: flags, Force: o.Force && !o.Session}) // a session never honors a start-up -f, so a stored overwrite is reported here
 	if err != nil {
 		// `config reset` and `config set` must be able to repair a broken file: carry on with the
 		// defaults for those commands and let the service report the problem when it reads it.
@@ -121,6 +126,9 @@ func Open(_ context.Context, o Options) (*Session, error) {
 		}
 	}
 	cfg := res.Config
+	// Keep the existing selector resolver paths (notably --profile auto) while
+	// exposing their raw values and flag source in the service snapshot.
+	res = res.WithStartupSelections(selections)
 	warnings = append(warnings, res.Warnings...)
 	paths, err := config.ResolvePaths(plat, cfg, o.ConfigFile)
 	if err != nil {
@@ -202,7 +210,7 @@ func Open(_ context.Context, o Options) (*Session, error) {
 	svc, err := app.New(app.Options{
 		Client: client, Cache: store, Clock: realClock{}, BaseURL: cfg.API.BaseURL, Covers: fetcher,
 		AllowedHosts: cfg.Download.AllowedHosts, PageSize: cfg.Interface.PageSize, Prefer: preference(cfg.Download.Prefer),
-		History: hist, Config: app.ConfigSource{File: file, Environ: os.Environ(), Flags: flags}, Profile: info, Detect: detect,
+		History: hist, Config: app.ConfigSource{File: file, Environ: environ, Flags: flags, Selections: selections, Force: o.Force && !o.Session, Initial: initialConfig(res, o.Repair)}, Profile: info, Detect: detect,
 	})
 	if err != nil {
 		return nil, wrapInternal(err)
@@ -214,6 +222,8 @@ func Open(_ context.Context, o Options) (*Session, error) {
 		env := app.Env{
 			TempDir: paths.Temp, DataDir: paths.Data, Profile: info, History: hist, Concurrency: cfg.Download.Concurrency,
 			Download: app.DownloadConfig{AllowedHosts: cfg.Download.AllowedHosts, Concurrency: cfg.Download.Concurrency, OnExists: cfg.Download.OnExists,
+				MaxAttempts: cfg.Download.MaxAttempts, NotFoundRetries: &cfg.Download.NotFoundRetries,
+				FirstByteTimeout: cfg.Download.FirstByteTimeout, IdleTimeout: cfg.Download.IdleTimeout, MaxFileSize: cfg.Download.MaxFileSize,
 				SkipVerify: !cfg.Download.Verify, AllowExecutable: allowExec, Force: force, Dir: cfg.Download.Dir, Confirm: cfg.Interface.ConfirmDownloads},
 		}
 		if cfg.Profile.Refresh {
@@ -299,4 +309,12 @@ func configFailure(err error) error { return app.ConfigError(err) }
 
 func wrapInternal(err error) error {
 	return &app.Error{Code: app.CodeInternal, Message: "cannot start", Cause: err}
+}
+
+// Repair commands read the file on demand, including files rejected at startup.
+func initialConfig(res config.Result, repair bool) *config.Result {
+	if repair {
+		return nil
+	}
+	return &res
 }

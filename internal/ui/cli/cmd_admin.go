@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -177,8 +178,11 @@ func (r *runtime) configCmd() *cobra.Command {
 	c.AddCommand(&cobra.Command{
 		Use: "set <key> <value>", Short: "Change a setting in the configuration file", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return r.exec(func(_ context.Context, s *Session) (outcome, error) {
+			return r.exec(func(ctx context.Context, s *Session) (outcome, error) {
 				if err := s.Svc.ConfigSet(args[0], args[1]); err != nil {
+					return outcome{}, err
+				}
+				if err := r.reloadAfterConfigSave(ctx, s); err != nil {
 					return outcome{}, err
 				}
 				st, err := s.Svc.ConfigGet(args[0])
@@ -192,8 +196,11 @@ func (r *runtime) configCmd() *cobra.Command {
 	c.AddCommand(&cobra.Command{
 		Use: "reset <key|all>", Short: "Remove a setting from the configuration file", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return r.exec(func(_ context.Context, s *Session) (outcome, error) {
+			return r.exec(func(ctx context.Context, s *Session) (outcome, error) {
 				if err := s.Svc.ConfigReset(args[0]); err != nil {
+					return outcome{}, err
+				}
+				if err := r.reloadAfterConfigSave(ctx, s); err != nil {
 					return outcome{}, err
 				}
 				list, err := s.Svc.ConfigList()
@@ -303,4 +310,27 @@ func (r *runtime) soon(name string) error {
 			_, _ = fmt.Fprintln(p.out, p.T("ui.cli.soon", i18n.Args{"name": name}))
 		}, nil
 	})
+}
+
+// Only Shell commands share a running service. One-shot setters leave reload
+// to their next invocation, which reads the newly saved file.
+func (r *runtime) reloadAfterConfigSave(ctx context.Context, s *Session) error {
+	if r.run == nil {
+		return nil
+	}
+	_, err := s.Svc.ReloadConfig(ctx)
+	if err == nil {
+		return nil
+	}
+	original := asAppError(err)
+	saved := *original
+	saved.Message = "Saved, but configuration reload failed: " + englishMessage(original)
+	saved.Args = maps.Clone(original.Args)
+	if saved.Args == nil {
+		saved.Args = map[string]any{}
+	}
+	saved.Args["message"] = r.printer().localizedMessage(original, nil)
+	saved.Args["message_key"] = "ui.config_saved_reload_failed"
+	saved.Cause = err
+	return &saved
 }

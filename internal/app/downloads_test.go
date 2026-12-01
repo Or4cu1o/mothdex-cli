@@ -38,7 +38,7 @@ type dlRig struct {
 
 func newDLRig(t *testing.T, dc DownloadConfig) *dlRig { return newDLRigEnv(t, dc, nil) }
 
-func newDLRigEnv(t *testing.T, dc DownloadConfig, mod func(*Env)) *dlRig {
+func newDLRigEnv(t *testing.T, dc DownloadConfig, mod func(*Env), options ...func(*Options)) *dlRig {
 	t.Helper()
 	body := fakeproxy.Pattern(2000)
 	good := mothdex.Entry{Slug: "game", Title: "Game", Platform: "snes", Links: []mothdex.Link{
@@ -55,7 +55,7 @@ func newDLRigEnv(t *testing.T, dc DownloadConfig, mod func(*Env)) *dlRig {
 	}}
 	unknown := mothdex.Entry{Slug: "unk", Title: "Unk", Platform: "zzz", Links: good.Links}
 	c := &fakeClient{entries: map[string]mothdex.Entry{"game": good, "bad": bad, "off": off, "unk": unknown, "slow": slow}}
-	svc := newSvc(t, c)
+	svc := newSvc(t, c, options...)
 
 	srv := fakeproxy.New(t, fakeclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	srv.Script("/f/ok", fakeproxy.OK(body))
