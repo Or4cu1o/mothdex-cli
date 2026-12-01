@@ -173,7 +173,7 @@ func (r *runtime) confirm(p *printer, s *Session, count int, total int64) error 
 	if !s.Confirm || r.g.Force || (count <= 1 && total <= confirmBytes) {
 		return nil
 	}
-	if r.g.JSON || r.g.Quiet || !r.canPrompt() {
+	if r.g.JSON || r.g.Events || r.g.Quiet || !r.canPrompt() {
 		return &app.Error{Code: app.CodeConfirmationNeeded, Message: "this command needs confirmation"}
 	}
 	dest := r.g.Output
@@ -227,6 +227,9 @@ func (p *printer) isYes(answer string) bool {
 // transfer queues the batch, streams the state changes to stderr, waits, saves covers and renders
 // the summary. Ctrl+C cancels every job of the batch and waits for them to settle.
 func (r *runtime) transfer(ctx context.Context, s *Session, reqs []app.DownloadRequest, f downloadFlags) (outcome, error) {
+	if r.g.Events {
+		return r.transferNDJSON(ctx, s, reqs, f)
+	}
 	p := r.printer()
 	evCtx, stopEvents := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -274,7 +277,7 @@ func (r *runtime) transfer(ctx context.Context, s *Session, reqs []app.DownloadR
 	// A ref is given to an error that is shown: here only --json shows these, the human output
 	// asks for the ref of each line it prints.
 	jobRef := func(e *app.Error) string {
-		if !r.g.JSON {
+		if !r.g.JSON && !r.g.Events {
 			return ""
 		}
 		return p.ref(e)
@@ -313,7 +316,7 @@ func consentJobs(res app.BatchResult) []app.JobSnapshot {
 // terminal on both ends (a Runner is interactive only then), never with --json or -q. The plain command
 // line keeps its -f and its exit code.
 func (r *runtime) canAskConsent() bool {
-	return r.run != nil && r.run.interactive && !r.g.JSON && !r.g.Quiet
+	return r.run != nil && r.run.interactive && !r.g.JSON && !r.g.Events && !r.g.Quiet
 }
 
 // askConsent asks once per stopped job, after the batch ended, naming the real size and the catalog's,

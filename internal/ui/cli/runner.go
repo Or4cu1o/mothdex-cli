@@ -71,12 +71,25 @@ func (r *Runner) promptHook() func(string) (string, error) {
 // Run executes one command line, without the program name. It prints every error and returns the
 // exit code. A fresh command tree is built per line, so flag values never leak between lines.
 func (r *Runner) Run(ctx context.Context, args []string) int {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	rt := r.newRuntime(ctx)
+	defer rt.closeEventPipe()
+	rt.eventCancel = cancel
 	root := rt.rootCommand()
 	root.SetArgs(append([]string{}, args...)) // a nil slice would make cobra read os.Args
 	root.SetOut(r.d.Stdout)
 	root.SetErr(r.d.Stderr)
-	if err := root.ExecuteContext(ctx); err != nil {
+	modes := requestedOutputModes(root, args)
+	err := root.ExecuteContext(ctx)
+	if err != nil {
+		rt.g.Events = rt.g.Events || modes.events
+		rt.g.JSON = rt.g.JSON || modes.json
+	}
+	if err == nil && rt.eventHelpError != nil {
+		err = rt.eventHelpError
+	}
+	if err != nil {
 		rt.noteCommand(root, args)
 		return rt.fail(err)
 	}

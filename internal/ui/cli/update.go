@@ -18,6 +18,8 @@ func (r *runtime) startUpdateCheck(s *Session) {
 	switch {
 	case r.g.JSON:
 		skip = "json"
+	case r.g.Events:
+		skip = "events"
 	case r.g.Quiet:
 		skip = "quiet"
 	case !r.isTTY(r.d.Stderr):
@@ -48,7 +50,7 @@ func (r *runtime) finishUpdateCheck() {
 	if r.updateCancel != nil {
 		defer r.updateCancel()
 	}
-	if r.g.JSON || r.g.Quiet || r.g.Shell || !r.isTTY(r.d.Stderr) || r.sess == nil || r.sess.Updater == nil {
+	if r.g.JSON || r.g.Events || r.g.Quiet || r.g.Shell || !r.isTTY(r.d.Stderr) || r.sess == nil || r.sess.Updater == nil {
 		return
 	}
 	select {
@@ -61,7 +63,7 @@ func (r *runtime) finishUpdateCheck() {
 	}
 }
 func (r *runtime) cachedUpdateNotice(s *Session) string {
-	if s.Updater == nil || r.g.JSON || r.g.Quiet || !r.isTTY(r.d.Stderr) || s.Updater.SkipReason(s.UpdateCheck, r.d.Getenv) != "" {
+	if s.Updater == nil || r.g.JSON || r.g.Events || r.g.Quiet || !r.isTTY(r.d.Stderr) || s.Updater.SkipReason(s.UpdateCheck, r.d.Getenv) != "" {
 		return ""
 	}
 	result := s.Updater.Cached()

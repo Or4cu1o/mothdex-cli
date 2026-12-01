@@ -64,6 +64,12 @@ func (r *runtime) runSearch(ctx context.Context, s *Session, text string, f sear
 	}
 	q := app.SearchQuery{Text: text, Platforms: splitList(f.platforms), Regions: splitList(f.regions), Serial: f.serial,
 		Page: f.page, PageSize: f.pageSize, Sort: app.SortKey(f.sort), Refresh: r.g.Refresh}
+	query := map[string]any{"text": text, "platforms": nonNil(q.Platforms), "regions": nonNil(q.Regions), "serial": q.Serial, "sort": f.sort}
+	if r.g.Events {
+		if err := r.startEvents(map[string]any{"query": query}); err != nil {
+			return outcome{}, err
+		}
+	}
 	page, err := s.Svc.Search(ctx, q)
 	if err != nil {
 		return outcome{}, err
@@ -78,7 +84,7 @@ func (r *runtime) runSearch(ctx context.Context, s *Session, text string, f sear
 		results[i] = jsonEntry{Index: e.Index, Entry: e.Entry}
 	}
 	data := map[string]any{
-		"query":          map[string]any{"text": text, "platforms": nonNil(q.Platforms), "regions": nonNil(q.Regions), "serial": q.Serial, "sort": f.sort},
+		"query":          query,
 		"page":           page.Page,
 		"page_size":      pageSize,
 		"total_pages":    page.TotalPages,

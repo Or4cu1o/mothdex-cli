@@ -26,20 +26,22 @@ const (
 )
 
 // printer renders everything a command prints. Human text always goes through app.SanitizeText
-// (CR-14); JSON keeps the raw values, escaped by the encoder.
+// (CR-14); machine output keeps the raw values, escaped by its encoder.
 type printer struct {
-	d       Deps
-	g       *Globals
-	t       *i18n.Translator
-	out     io.Writer
-	err     io.Writer
-	color   bool
-	tty     bool // stdout is a terminal
-	width   int
-	meta    *app.ResultMeta
-	logPath string // shown by errors.internal without a session log
-	rep     *Reporter
-	warns   []string
+	d             Deps
+	g             *Globals
+	t             *i18n.Translator
+	out           io.Writer
+	err           io.Writer
+	color         bool
+	tty           bool // stdout is a terminal
+	width         int
+	meta          *app.ResultMeta
+	logPath       string // shown by errors.internal without a session log
+	events        *eventStream
+	eventWarnings int
+	rep           *Reporter
+	warns         []string
 }
 
 func newPrinter(d Deps, g *Globals, t *i18n.Translator) *printer {
@@ -57,14 +59,14 @@ func newPrinter(d Deps, g *Globals, t *i18n.Translator) *printer {
 		}
 		return d.Getenv(k)
 	}
-	p.color = !g.NoColor && !g.JSON && env("NO_COLOR") == "" && env("TERM") != "dumb" && (tty || errTTY)
+	p.color = !g.NoColor && !g.JSON && !g.Events && env("NO_COLOR") == "" && env("TERM") != "dumb" && (tty || errTTY)
 	return p
 }
 
 // setColor applies interface.color: never, always, or auto (a terminal, NO_COLOR unset, TERM not
 // dumb). --no-color and --json win over everything.
 func (p *printer) setColor(mode string) {
-	if p.g.NoColor || p.g.JSON || mode == "never" {
+	if p.g.NoColor || p.g.JSON || p.g.Events || mode == "never" {
 		p.color = false
 		return
 	}
@@ -121,9 +123,9 @@ func (p *printer) accent(s string) string { return p.style("36", s) }
 func (p *printer) warn(s string) string   { return p.style("33", s) }
 func (p *printer) bad(s string) string    { return p.style("1;31", s) }
 
-// info writes to stderr unless -q or --json (footers, hints, progress).
+// info writes to stderr unless -q, --json or --events (footers, hints, progress).
 func (p *printer) info(format string, a ...any) {
-	if p.g.Quiet || p.g.JSON {
+	if p.g.Quiet || p.g.JSON || p.g.Events {
 		return
 	}
 	_, _ = fmt.Fprintf(p.err, format+"\n", a...)
@@ -134,6 +136,7 @@ func (p *printer) info(format string, a ...any) {
 func (p *printer) warning(s string) {
 	s = app.SanitizeText(s)
 	p.warns = append(p.warns, s)
+	_ = p.flushEventWarnings()
 	if p.g.Quiet {
 		return
 	}
@@ -176,7 +179,7 @@ func (p *printer) envelope(command string, data any, err error) envelope {
 	if p.d.Version != nil {
 		v = p.d.Version()
 	}
-	e.Meta = meta{CLIVersion: v.Version, FetchedAt: time.Now().UTC().Format(time.RFC3339)}
+	e.Meta = meta{CLIVersion: v.Version, FetchedAt: p.now().UTC().Format(time.RFC3339)}
 	if p.meta != nil {
 		e.Meta.Cached, e.Meta.Stale = p.meta.Cached, p.meta.Stale
 		if !p.meta.FetchedAt.IsZero() {

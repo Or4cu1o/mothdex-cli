@@ -26,15 +26,18 @@ func (e *exitError) Unwrap() error { return e.err }
 
 // runtime is the state of one command-line run.
 type runtime struct {
-	d    Deps
-	g    Globals
-	p    *printer
-	sess *Session
-	ctx  context.Context
-	cmd  string // command name used in the --json envelope
+	eventPipeStop  func()
+	eventHelpError error
+	d              Deps
+	g              Globals
+	p              *printer
+	sess           *Session
+	ctx            context.Context
+	cmd            string // command name used in the --json envelope
 
 	updateResult <-chan update.CheckResult
 	updateCancel context.CancelFunc
+	eventCancel  context.CancelFunc
 	jsonDone     bool // the envelope was already written (a partial batch result)
 
 	// run is set when the line comes from the Shell: the session is already open and belongs to the
@@ -49,11 +52,23 @@ func Execute(ctx context.Context, d Deps, args []string) int {
 
 func (r *runtime) execute(args []string) int {
 	d := r.d
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	defer r.closeEventPipe()
+	r.ctx, r.eventCancel = ctx, cancel
 	root := r.rootCommand()
 	root.SetArgs(args)
 	root.SetOut(d.Stdout)
 	root.SetErr(d.Stderr)
+	modes := requestedOutputModes(root, args)
 	err := root.ExecuteContext(r.ctx)
+	if err != nil {
+		r.g.Events = r.g.Events || modes.events
+		r.g.JSON = r.g.JSON || modes.json
+	}
+	if err == nil && r.eventHelpError != nil {
+		err = r.eventHelpError
+	}
 	if r.sess != nil && r.sess.Close != nil {
 		defer r.sess.Close()
 	}
@@ -98,13 +113,25 @@ func (r *runtime) fail(err error) int {
 			ae.Args["command"] = r.cmd // "" for the root: the hint then says "mothdex --help"
 		}
 	}
-	if ee != nil && ee.silent {
+	if ee != nil && ee.silent && !r.g.Events {
 		return code
 	}
 	if code == 0 {
 		code = ae.ExitCode()
 	}
 	p := r.printer()
+	if p.g.Events {
+		if stream := r.events(); stream.failure() != nil {
+			return 130
+		}
+		if !r.jsonDone {
+			if werr := r.finishEvents(nil, &exitError{err: ae, code: code}); werr != nil {
+				return 130
+			}
+		}
+		p.renderError(ae)
+		return code
+	}
 	if p.g.JSON && !r.jsonDone {
 		_ = p.writeJSON(r.cmd, nil, ae)
 	}
@@ -193,6 +220,7 @@ func (r *runtime) rootCommand() *cobra.Command {
 	}
 	f := root.PersistentFlags()
 	f.BoolVar(&r.g.JSON, "json", false, "print one JSON document on stdout")
+	f.BoolVar(&r.g.Events, "events", false, "stream NDJSON events for search and download (non-interactive; not with --json)")
 	f.BoolVarP(&r.g.Quiet, "quiet", "q", false, "print only the result and errors")
 	f.BoolVarP(&r.g.Verbose, "verbose", "v", false, "show the cause of errors")
 	f.BoolVar(&r.g.NoColor, "no-color", false, "turn colors off")
@@ -202,7 +230,7 @@ func (r *runtime) rootCommand() *cobra.Command {
 	f.BoolVarP(&r.g.Force, "force", "f", false, "skip prompts; allow overwriting files")
 	f.BoolVar(&r.g.Refresh, "refresh", false, "skip cache reads, still write")
 	f.BoolVar(&r.g.Version, "version", false, "print the version and exit")
-	logValues(f, "json", "quiet", "verbose", "no-color", "lang", "profile", "force", "refresh", "version")
+	logValues(f, "json", "events", "quiet", "verbose", "no-color", "lang", "profile", "force", "refresh", "version")
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		r.cmd = commandName(c)
 		return usageErr(r.cmd, "%s", err.Error())
@@ -212,6 +240,9 @@ func (r *runtime) rootCommand() *cobra.Command {
 		r.g.Command = r.cmd
 		if c.Name() == "__complete" || c.Name() == "__completeNoDesc" {
 			r.localizeCompletion(c, args)
+		}
+		if err := r.validateEvents(c); err != nil {
+			return err
 		}
 		return r.rejectStartupFlags(c)
 	}

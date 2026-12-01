@@ -37,7 +37,11 @@ func (r *runtime) exec(fn func(ctx context.Context, s *Session) (outcome, error)
 		if out.warn != nil {
 			out.warn(p)
 		}
-		if p.g.JSON {
+		if p.g.Events {
+			if err := r.finishEvents(out.data, ferr); err != nil {
+				return err
+			}
+		} else if p.g.JSON {
 			r.jsonDone = true
 			if werr := p.writeJSON(r.cmd, out.data, ferr); werr != nil {
 				return werr
@@ -45,7 +49,7 @@ func (r *runtime) exec(fn func(ctx context.Context, s *Session) (outcome, error)
 		} else if out.human != nil {
 			out.human(p)
 		}
-		if out.follow == nil || p.g.JSON {
+		if out.follow == nil || p.g.JSON || p.g.Events {
 			return ferr
 		}
 		if out, ferr = out.follow(); ferr != nil && out.data == nil {

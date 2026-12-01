@@ -116,3 +116,16 @@ proxy and the injected clock and sleeper, never real time.
 6. Flags: `--events --json` gives exit 2 and one `error usage` line; `--events info` does the same. With `-q`, stdout
    stays the same and stderr has errors only. A needed prompt without `-f` gives `confirmation_required`.
 7. Broken pipe: stdout closed after `start` cancels the run, history records are written, and the exit code is 130.
+
+## Implementation notes (T-137b)
+
+- `job_end` remains immediate for each job; it is never deferred until `Wait`. A burst of completed jobs may share
+  records from one history read. Backlog (Crivo S1): per-job history scan O(jobs x history) in `--events job_end`;
+  fix by carrying crc and hash in `proxy.Result` (High) or a history tail reader.
+- On Unix, closing stdout before launching the CLI (for example, `>&-`) differs from closing a pipe while the CLI
+  runs. The pinned Go 1.27 runtime checks descriptors 0, 1 and 2 before package initialization and opens any closed
+  descriptor on `/dev/null` (`runtime/fds_unix.go`, `checkfds`). Writes then succeed and may exit 0; the descriptor
+  cannot be reused by a log, history or lock file opened later. A closed pipe still produces a write error and exit
+  130 in event mode. The T-137b Linux reproduction found no protocol output in the isolated log, lock or cache files.
+- Backlog — Ensaio S1: U+007F (DEL) currently remains literal in both event and `--json` output. This compatibility
+  gap is recorded for a separate escaping-contract decision; T-137b does not change DEL encoding.
