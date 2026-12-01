@@ -265,7 +265,9 @@ terminal. Reload runs in two cases:
 - The user picks **Reload configuration** in Settings (TUI and GUI; Vitral chooses the key, Bússola the wording),
   after editing the file outside the UI.
 
-The CLI commands are one-shot and never reload.
+The Shell is a long-running session like the TUI and GUI: its `config set` and `config reset` call `ReloadConfig`
+after a success, and a reload error is shown the same way (the value is saved, and the error is shown with it). The
+one-shot CLI commands never reload.
 
 **API (app service, Forja).**
 
