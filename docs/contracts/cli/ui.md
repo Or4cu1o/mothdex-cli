@@ -291,7 +291,8 @@ type ReloadResult struct {
     list.
   - `Setting.Pending` is computed on every read and never sticky: reverting a value clears it. A key whose
     effective source is `env` or `flag` has `Pending` false. It is listed in `Overridden` only when its file-layer
-    value differs from the running value.
+    value **changed since the last successful reload** (or startup) and differs from the running value. A file value
+    that was already shadowed is not reported again on every reload.
   - An absent file means defaults, the same as at startup and after `config reset all`.
 - **Startup snapshot and force (T-139b).**
   - The composer may hand the service the validated startup `Result`, so the running snapshot is exactly what
@@ -306,7 +307,7 @@ type ReloadResult struct {
 
 | Class | Keys | When it applies |
 |---|---|---|
-| live | `interface.*` (language, color, confirm_downloads, page_size), `gui.*` (confirm_button, which is the keymap, text_size, safe_area), `download.prefer.*`, `download.boxart` | at the swap. The UI re-reads them and redraws: a language change reloads the UI catalog on the next frame. There is no `theme` key (config.md §2) |
+| live | `interface.*` (language, color, confirm_downloads, page_size), `gui.*` (confirm_button, which is the keymap, text_size, safe_area), `download.prefer.*`, `download.boxart` | at the swap. The UI re-reads them and redraws: a language change reloads the UI catalog on the next frame. There is no `theme` key (config.md §2). `interface.confirm_downloads` has two consumers: the UI prompt follows it at the swap, and the downloader's size confirmation, held in each cached downloader's config, takes it at the next idle rebuild. Changing that needs no proxy change |
 | idle | `download.concurrency`, `max_attempts`, `not_found_retries`, `first_byte_timeout`, `idle_timeout`, `on_exists`, `max_file_size`, `verify` | at the next moment no job is active. Listed in `Pending` until then. The downloads part drops its cached downloaders and builds new ones with the new values |
 | restart | `api.*`, `cache.*`, `paths.*`, `log.*`, `update.*`, `profile.*`, `download.dir`, `download.allowed_hosts` | on next start. These choose the client, cache, log files, where files land and the launcher-folder and host checks, so they stay fixed for the process life |
 
