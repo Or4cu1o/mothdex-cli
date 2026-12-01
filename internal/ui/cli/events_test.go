@@ -146,3 +146,23 @@ func TestEventWriteFailureCancelsAndPermanentlyStopsOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestEncodeEventLineRejectsHeaderFieldsInData(t *testing.T) {
+	for _, key := range []string{"schema_version", "seq", "ts", "type", "command"} {
+		t.Run(key, func(t *testing.T) {
+			line, err := encodeEventLine(eventHeader{}, map[string]any{key: "override"})
+			if err == nil || line != nil {
+				t.Fatalf("header key %s accepted: %s (%v)", key, line, err)
+			}
+		})
+	}
+	// Catalog fields inside the payload are data, even when their names match header keys.
+	line, err := encodeEventLine(eventHeader{SchemaVersion: 1}, map[string]any{"data": map[string]any{"type": "Game"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(line, &decoded); err != nil || decoded["data"].(map[string]any)["type"] != "Game" {
+		t.Fatal(decoded, err)
+	}
+}

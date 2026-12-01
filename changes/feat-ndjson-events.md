@@ -8,3 +8,5 @@
 - T-137b: invalid boolean values for `--events` and `--json` still produce machine-readable usage errors;
   event headers begin with schema version, sequence, timestamp and type. Completed-job bursts reuse a history
   read while keeping each `job_end` immediate.
+- T-137c: `--json` applies to every flag error, including when the invalid flag comes before `--json`
+  on the command line.

@@ -24,6 +24,12 @@ type eventHeader struct {
 
 // Flatten the variable fields after the ordered header while retaining one output Write per line.
 func encodeEventLine(header eventHeader, fields map[string]any) ([]byte, error) {
+	for key := range fields {
+		switch key {
+		case "schema_version", "seq", "ts", "type", "command":
+			return nil, fmt.Errorf("event data key %q is reserved for the header", key)
+		}
+	}
 	var head, body bytes.Buffer
 	enc := json.NewEncoder(&head)
 	enc.SetEscapeHTML(false)
