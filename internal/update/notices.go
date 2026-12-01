@@ -45,6 +45,7 @@ func removeNoticeDirectory(dir string) error {
 	}
 	defer func() { _ = parent.Close() }()
 	base := filepath.Base(dir)
+	beforeStep("remove", dir)
 	for _, e := range entries {
 		name := filepath.Join(base, e.Name())
 		// Windows refuses to delete a read-only file.
@@ -128,9 +129,15 @@ func buildNotices(dir string, notices map[string][]byte) (string, error) {
 		return "", err
 	}
 	tmp := filepath.Join(dir, name)
+	// Everything below goes through this handle, so the name may change without moving the writes.
+	sub, err := openNewFolder(parent, name)
+	if err != nil {
+		return tmp, err
+	}
+	defer func() { _ = sub.Close() }()
 	var folder *os.File
 	if exact {
-		if folder, err = parent.Open(name); err != nil {
+		if folder, err = sub.Open("."); err != nil {
 			return tmp, err
 		}
 		defer func() { _ = folder.Close() }()
@@ -139,7 +146,7 @@ func buildNotices(dir string, notices map[string][]byte) (string, error) {
 		if !slices.Contains(guiNotices, file) {
 			return tmp, fmt.Errorf("unknown licence name")
 		}
-		if err = createNew(filepath.Join(tmp, file), data, fileMode, exact); err != nil {
+		if err = createIn(sub, file, filepath.Join(tmp, file), data, fileMode, exact); err != nil {
 			return tmp, err
 		}
 	}
@@ -149,6 +156,27 @@ func buildNotices(dir string, notices map[string][]byte) (string, error) {
 		err = folder.Chmod(0755)
 	}
 	return tmp, err
+}
+
+// openNewFolder opens the folder just made at name, and refuses a link or another folder found there.
+func openNewFolder(parent *os.Root, name string) (*os.Root, error) {
+	beforeStep("open", filepath.Join(parent.Name(), name))
+	sub, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	named, err := parent.Lstat(name)
+	if err == nil {
+		var opened os.FileInfo
+		if opened, err = sub.Stat("."); err == nil && (!named.IsDir() || !os.SameFile(named, opened)) {
+			err = fmt.Errorf("unsafe licence folder")
+		}
+	}
+	if err != nil {
+		_ = sub.Close()
+		return nil, err
+	}
+	return sub, nil
 }
 func (u *Updater) writeNotices(dir string, notices map[string][]byte) {
 	if err := replaceNotices(dir, notices); err != nil {

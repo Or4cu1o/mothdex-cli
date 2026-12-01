@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func seams(t *testing.T, noModes bool, hook func(step, path string)) {
@@ -119,6 +121,101 @@ func TestWriteModesAreRepeatedOnlyWhereTheyExist(t *testing.T) {
 	}
 }
 
+// swapFolder moves path away and puts a link to target in its place.
+func swapFolder(t *testing.T, path, target string) {
+	t.Helper()
+	if err := os.Rename(path, path+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The link may also point to another folder of the install folder, which must be left alone too.
+func TestNoticeWriteStaysInTheNewFolder(t *testing.T) {
+	for _, step := range []string{"open", "create", "mode"} {
+		t.Run(step, func(t *testing.T) {
+			u, s := fixture(t)
+			other := filepath.Join(s.Dir, "other")
+			if err := os.Mkdir(other, 0700); err != nil {
+				t.Fatal(err)
+			}
+			swapped := false
+			seams(t, false, func(at, path string) {
+				if at == "create" {
+					path = filepath.Dir(path)
+				}
+				// Only the folder's own "mode" step counts, not the one of a file in it.
+				if swapped || at != step || !strings.HasPrefix(filepath.Base(path), ".mothdex-licenses.new.") {
+					return
+				}
+				swapFolder(t, path, "other")
+				swapped = true
+			})
+			u.writeNotices(s.Dir, map[string][]byte{"go-modules-mothdex.txt": []byte("new")})
+			if !swapped {
+				t.Fatal("the step was not reached")
+			}
+			entries, err := os.ReadDir(other)
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("wrote into another folder: %v %v", entries, err)
+			}
+			if got := modeOf(t, other); got != 0700 {
+				t.Fatalf("other folder mode %o", got)
+			}
+		})
+	}
+}
+
+func TestRemovalsStayInsideTheInstallFolder(t *testing.T) {
+	const notice, lock = "go-modules-mothdex.txt", ".mothdex-update.lock"
+	for _, tc := range []struct {
+		name, folder string
+		files        []string
+		remove       func(t *testing.T, path string)
+	}{
+		{"staging member", ".mothdex-update-1", []string{"mothdex", lock}, func(_ *testing.T, path string) { cleanupStage(path, nil) }},
+		{"staging lock", ".mothdex-update-1", []string{lock}, func(_ *testing.T, path string) { cleanupStage(path, nil) }},
+		{"notice", ".mothdex-licenses.old.1", []string{notice}, func(t *testing.T, path string) {
+			if err := removeNoticeDirectory(path); err == nil {
+				t.Fatal("removed through the link")
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, outside := t.TempDir(), t.TempDir()
+			path := filepath.Join(dir, tc.folder)
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, folder := range []string{path, outside} {
+				for _, name := range tc.files {
+					if err := os.WriteFile(filepath.Join(folder, name), []byte("kept"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			swapped := false
+			seams(t, false, func(step, at string) {
+				if !swapped && step == "remove" && at == path {
+					swapFolder(t, path, outside)
+					swapped = true
+				}
+			})
+			tc.remove(t, path)
+			if !swapped {
+				t.Fatal("the step was not reached")
+			}
+			for _, name := range tc.files {
+				if _, err := os.Lstat(filepath.Join(outside, name)); err != nil {
+					t.Fatalf("removed outside the install folder: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestStagedSwapStaysInsideTheInstallFolder(t *testing.T) {
 	dir, outside := t.TempDir(), t.TempDir()
 	foreign := filepath.Join(outside, "mothdex")
@@ -138,22 +235,31 @@ func TestStagedSwapStaysInsideTheInstallFolder(t *testing.T) {
 }
 
 func TestBackupCopyReadsOnlyTheFileItself(t *testing.T) {
-	dir, outside := t.TempDir(), t.TempDir()
-	private := filepath.Join(outside, "private")
-	if err := os.WriteFile(private, []byte("mine"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "mothdex")
-	if err := os.Symlink(private, path); err != nil {
-		t.Fatal(err)
-	}
 	old := hardLink
 	hardLink = func(string, string) error { return syscall.EPERM } // a file system without hard links
 	t.Cleanup(func() { hardLink = old })
-	if err := backup(path); err == nil {
-		t.Fatal("copied through the link")
-	}
-	if _, err := os.Lstat(path + ".old"); !os.IsNotExist(err) {
-		t.Fatalf("backup created: %v", err)
+	for _, tc := range []struct {
+		name  string
+		place func(path, private string) error
+	}{
+		{"link", func(path, private string) error { return os.Symlink(private, path) }},
+		{"named pipe", func(path, _ string) error { return unix.Mkfifo(path, 0600) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, private := t.TempDir(), filepath.Join(t.TempDir(), "private")
+			if err := os.WriteFile(private, []byte("mine"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "mothdex")
+			if err := tc.place(path, private); err != nil {
+				t.Fatal(err)
+			}
+			if err := backup(path); err == nil {
+				t.Fatal("copied something other than the file")
+			}
+			if _, err := os.Lstat(path + ".old"); !os.IsNotExist(err) {
+				t.Fatalf("backup created: %v", err)
+			}
+		})
 	}
 }

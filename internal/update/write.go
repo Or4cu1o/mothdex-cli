@@ -13,22 +13,14 @@ import (
 // creation is all that is set.
 var permissionless = mlog.Permissionless
 
-// beforeStep is a test seam between creating something and using it again.
+// beforeStep is a test seam between creating or checking a name and using it.
 var beforeStep = func(_, _ string) {}
 
-// createNew and renameWithin resolve their names beneath an os.Root, so they stay inside that folder.
-
-// createNew writes a file that must not exist yet, in a folder directly under the trusted one. With exact set, the
-// mode is applied again through the open file, so the umask does not narrow it.
-func createNew(path string, b []byte, mode os.FileMode, exact bool) error {
-	parent := filepath.Dir(path)
-	root, err := os.OpenRoot(filepath.Dir(parent))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
+// createIn writes name, which must not exist yet, beneath root; path is its full name, for the seam. With exact set,
+// the mode is applied again through the open file, so the umask does not narrow it.
+func createIn(root *os.Root, name, path string, b []byte, mode os.FileMode, exact bool) error {
 	beforeStep("create", path)
-	f, err := root.OpenFile(filepath.Join(filepath.Base(parent), filepath.Base(path)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}

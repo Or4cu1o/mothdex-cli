@@ -65,9 +65,16 @@ func binaryName(gui bool) string {
 	return name
 }
 
-// writeExclusive writes a fixed, validated member into a staging folder and leaves the mode to the creation.
+// writeExclusive writes a fixed, validated member into a staging folder and leaves the mode to the creation. The
+// name is resolved beneath the folder that holds the staging folder.
 func writeExclusive(path string, b []byte, mode os.FileMode) error {
-	return createNew(path, b, mode, false)
+	parent := filepath.Dir(path)
+	root, err := os.OpenRoot(filepath.Dir(parent))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return createIn(root, filepath.Join(filepath.Base(parent), filepath.Base(path)), path, b, mode, false)
 }
 func verifyHash(b []byte, expected string) error {
 	sum := sha256.Sum256(b)

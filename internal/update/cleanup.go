@@ -105,6 +105,7 @@ func cleanupStage(path string, log *slog.Logger) {
 	}
 	defer func() { _ = parent.Close() }()
 	base := filepath.Base(path)
+	beforeStep("remove", path)
 	safe := true
 	for _, f := range files {
 		if f.Name() == ".mothdex-update.lock" {
