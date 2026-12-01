@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -97,9 +98,11 @@ func (r *runtime) closeEventPipe() {
 	}
 }
 
-// Cobra can reject a command or a flag before it reaches --events. Read the output mode
+type outputModes struct{ events, json bool }
+
+// Cobra can reject a command or a flag before it reaches --events or --json. Read the output mode
 // independently, respecting known value-taking flags and --, so usage errors keep their framing.
-func requestedEvents(root *cobra.Command, args []string) bool {
+func requestedOutputModes(root *cobra.Command, args []string) outputModes {
 	command, _, err := root.Find(args)
 	if err != nil {
 		command = root
@@ -107,8 +110,12 @@ func requestedEvents(root *cobra.Command, args []string) bool {
 	flags := pflag.NewFlagSet("event-output", pflag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.ParseErrorsAllowlist.UnknownFlags = true
-	var events bool
-	flags.BoolVar(&events, "events", false, "")
+	// Accept arbitrary values here only to select error framing. Cobra validates the real booleans.
+	var events, jsonMode string
+	flags.StringVar(&events, "events", "false", "")
+	flags.StringVar(&jsonMode, "json", "false", "")
+	flags.Lookup("events").NoOptDefVal = "true"
+	flags.Lookup("json").NoOptDefVal = "true"
 	add := func(f *pflag.Flag) {
 		if flags.Lookup(f.Name) != nil {
 			return
@@ -120,5 +127,9 @@ func requestedEvents(root *cobra.Command, args []string) bool {
 	command.InheritedFlags().VisitAll(add)
 	root.PersistentFlags().VisitAll(add)
 	_ = flags.Parse(args)
-	return events
+	requested := func(value string) bool {
+		enabled, err := strconv.ParseBool(value)
+		return err != nil || enabled
+	}
+	return outputModes{events: requested(events), json: requested(jsonMode)}
 }

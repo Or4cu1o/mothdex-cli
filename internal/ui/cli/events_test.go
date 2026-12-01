@@ -19,6 +19,7 @@ type eventWriter struct {
 	writes, flushes    int
 	writeErr, flushErr error
 	short              bool
+	onWrite            func([]byte)
 }
 
 func (w *eventWriter) Write(p []byte) (int, error) {
@@ -29,7 +30,11 @@ func (w *eventWriter) Write(p []byte) (int, error) {
 	if w.short {
 		return len(p) - 1, nil
 	}
-	return w.Buffer.Write(p)
+	n, err := w.Buffer.Write(p)
+	if err == nil && w.onWrite != nil {
+		w.onWrite(p)
+	}
+	return n, err
 }
 func (w *eventWriter) Flush() error { w.flushes++; return w.flushErr }
 
@@ -41,6 +46,20 @@ func decodeEvents(t *testing.T, text string) []map[string]any {
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	out := make([]map[string]any, len(lines))
 	for i, line := range lines {
+		decoder := json.NewDecoder(strings.NewReader(line))
+		if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+			t.Fatal(token, err)
+		}
+		for _, key := range []string{"schema_version", "seq", "ts", "type"} {
+			token, err := decoder.Token()
+			if err != nil || token != key {
+				t.Fatalf("header order: want %s, got %v (%v)", key, token, err)
+			}
+			var value any
+			if err := decoder.Decode(&value); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := json.Unmarshal([]byte(line), &out[i]); err != nil {
 			t.Fatalf("line %d: %v", i+1, err)
 		}

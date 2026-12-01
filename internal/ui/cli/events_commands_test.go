@@ -23,13 +23,14 @@ import (
 // Only the command/service boundary is scripted here; app projection tests use the fake proxy.
 type eventService struct {
 	Service
-	search    func(context.Context, app.SearchQuery) (app.SearchPage, error)
-	snapshots []app.JobSnapshot
-	events    chan app.Event
-	enqueue   func(context.Context, []app.DownloadRequest) ([]app.JobID, error)
-	wait      func() (app.BatchResult, error)
-	cancel    func(app.JobID) error
-	history   []app.HistoryRecord
+	search       func(context.Context, app.SearchQuery) (app.SearchPage, error)
+	snapshots    []app.JobSnapshot
+	events       chan app.Event
+	enqueue      func(context.Context, []app.DownloadRequest) ([]app.JobID, error)
+	wait         func() (app.BatchResult, error)
+	cancel       func(app.JobID) error
+	history      []app.HistoryRecord
+	historyCalls int
 }
 
 func (s *eventService) Search(ctx context.Context, q app.SearchQuery) (app.SearchPage, error) {
@@ -51,6 +52,7 @@ func (s *eventService) Cancel(id app.JobID) error {
 	return nil
 }
 func (s *eventService) History(context.Context, app.HistoryFilter) ([]app.HistoryRecord, error) {
+	s.historyCalls++
 	return s.history, nil
 }
 
@@ -201,6 +203,7 @@ func TestEventDownloadOrderPartialBatchAndTerminalParity(t *testing.T) {
 			second := first
 			second.ID, second.Slug = "b", "second"
 			s.snapshots = []app.JobSnapshot{second, first}
+			s.history = []app.HistoryRecord{{ID: "a", RawName: "first.zip", CRC: "ok"}, {ID: "b", RawName: "second.zip", CRC: "ok"}}
 			first.State = app.StateDone
 			first.Name = "safe (1).zip"
 			first.Finished = clock.Now().Add(time.Second)
@@ -238,6 +241,9 @@ func TestEventDownloadOrderPartialBatchAndTerminalParity(t *testing.T) {
 			s.wait = func() (app.BatchResult, error) { return res, nil }
 			code := Execute(context.Background(), d, []string{"download", "first", "second", "--events", "-f"})
 			events := assertEventRun(t, w, code, "download")
+			if s.historyCalls != 2 {
+				t.Fatalf("regression T-137b: want one burst read plus terminal read, got %d", s.historyCalls)
+			}
 			if code != wantCode || events[0]["type"] != "start" {
 				t.Fatalf("%d %v", code, events)
 			}
@@ -416,5 +422,79 @@ func TestEventRetryThrottleAndUnknownValuesUseFakeClock(t *testing.T) {
 	}
 	if transfers < 2 || transfers >= 16 || retries != 1 || connections != 2 || strings.Contains(w.String(), "unexpected EOF") {
 		t.Fatal(w.String())
+	}
+}
+
+// Regression T-137b: output selection survives a bad boolean, before Cobra's hooks run.
+func TestMachineModeInvalidBooleanStillPrintsUsage(t *testing.T) {
+	for _, mode := range []string{"events", "json"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, runner := range []bool{false, true} {
+				t.Run(fmt.Sprint(runner), func(t *testing.T) {
+					w := &eventWriter{}
+					d, _, _ := eventDeps(t, &eventService{}, w)
+					args := []string{"search", "--" + mode + "=maybe"}
+					code := 0
+					if runner {
+						code = NewRunner(d, &Session{T: d.Translator("en_us")}, false).Run(context.Background(), args)
+					} else {
+						code = Execute(context.Background(), d, args)
+					}
+					if code != 2 {
+						t.Fatal(code)
+					}
+					if mode == "events" {
+						events := assertEventRun(t, w, code, "search")
+						if len(events) != 1 || events[0]["type"] != "error" || events[0]["error"].(map[string]any)["code"] != "usage" {
+							t.Fatal(events)
+						}
+					} else {
+						var doc envelope
+						if err := json.Unmarshal(w.Bytes(), &doc); err != nil || doc.Error == nil || doc.Error.Code != "usage" || doc.Error.ExitCode != 2 {
+							t.Fatal(doc, err)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestJobEndDoesNotWaitForOtherJobs(t *testing.T) {
+	w := &eventWriter{}
+	s := &eventService{events: make(chan app.Event, 8)}
+	d, _, clock := eventDeps(t, s, w)
+	first := app.JobSnapshot{ID: "a", Slug: "first", State: app.StateDone, Started: clock.Now(), Finished: clock.Now()}
+	second := first
+	second.ID = "b"
+	second.Slug = "second"
+	s.snapshots = []app.JobSnapshot{first, second}
+	s.history = []app.HistoryRecord{{ID: "a", CRC: "ok"}}
+	firstEnd := make(chan struct{})
+	w.onWrite = func(line []byte) {
+		var e map[string]any
+		if err := json.Unmarshal(line, &e); err != nil {
+			t.Error(err)
+			return
+		}
+		if e["type"] == "job_end" && e["job"] == float64(1) {
+			close(firstEnd)
+		}
+	}
+	s.enqueue = func(context.Context, []app.DownloadRequest) ([]app.JobID, error) {
+		s.events <- app.Event{Job: first}
+		return []app.JobID{"a", "b"}, nil
+	}
+	s.wait = func() (app.BatchResult, error) {
+		// The second job can finish only after the first job_end reaches stdout.
+		<-firstEnd
+		s.history = append(s.history, app.HistoryRecord{ID: "b", CRC: "ok"})
+		s.events <- app.Event{Job: second}
+		return app.BatchResult{Done: 2, Jobs: []app.JobSnapshot{first, second}}, nil
+	}
+	code := Execute(t.Context(), d, []string{"download", "first", "second", "--events", "-f"})
+	events := assertEventRun(t, w, code, "download")
+	if code != 0 || len(events) != 4 || events[1]["type"] != "job_end" || events[1]["job"] != float64(1) {
+		t.Fatal(code, events)
 	}
 }

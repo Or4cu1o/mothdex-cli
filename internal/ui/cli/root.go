@@ -60,10 +60,11 @@ func (r *runtime) execute(args []string) int {
 	root.SetArgs(args)
 	root.SetOut(d.Stdout)
 	root.SetErr(d.Stderr)
-	wantsEvents := requestedEvents(root, args)
+	modes := requestedOutputModes(root, args)
 	err := root.ExecuteContext(r.ctx)
-	if err != nil && wantsEvents {
-		r.g.Events = true
+	if err != nil {
+		r.g.Events = r.g.Events || modes.events
+		r.g.JSON = r.g.JSON || modes.json
 	}
 	if err == nil && r.eventHelpError != nil {
 		err = r.eventHelpError

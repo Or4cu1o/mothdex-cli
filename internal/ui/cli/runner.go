@@ -80,10 +80,11 @@ func (r *Runner) Run(ctx context.Context, args []string) int {
 	root.SetArgs(append([]string{}, args...)) // a nil slice would make cobra read os.Args
 	root.SetOut(r.d.Stdout)
 	root.SetErr(r.d.Stderr)
-	wantsEvents := requestedEvents(root, args)
+	modes := requestedOutputModes(root, args)
 	err := root.ExecuteContext(ctx)
-	if err != nil && wantsEvents {
-		rt.g.Events = true
+	if err != nil {
+		rt.g.Events = rt.g.Events || modes.events
+		rt.g.JSON = rt.g.JSON || modes.json
 	}
 	if err == nil && rt.eventHelpError != nil {
 		err = rt.eventHelpError

@@ -92,6 +92,12 @@ func (r *runtime) downloadEventLines(ctx context.Context, s *Session, events <-c
 	ended := make(map[app.JobID]bool, len(positions))
 	last := make(map[app.JobID]app.State, len(positions))
 	ticks := make(map[app.JobID]time.Time, len(positions))
+	// Reuse already-finished records in a burst; a missing record is fetched without waiting.
+	records := make(map[string]app.HistoryRecord, len(positions))
+	historyJobs := make([]app.JobSnapshot, 0, len(positions))
+	for id := range positions {
+		historyJobs = append(historyJobs, app.JobSnapshot{ID: id})
+	}
 	for ev := range events {
 		j := ev.Job
 		n := positions[j.ID]
@@ -104,8 +110,12 @@ func (r *runtime) downloadEventLines(ctx context.Context, s *Session, events <-c
 				continue
 			}
 			ended[j.ID] = true
-			recs := r.recordsFor(context.WithoutCancel(ctx), s, []app.JobSnapshot{j})
-			row := jobsJSON([]app.JobSnapshot{j}, recs, r.printer().ref)[0]
+			if _, cached := records[string(j.ID)]; !cached {
+				for id, record := range r.recordsFor(ctx, s, historyJobs) {
+					records[id] = record
+				}
+			}
+			row := jobsJSON([]app.JobSnapshot{j}, records, r.printer().ref)[0]
 			row["job"] = n
 			_ = r.events().write("job_end", row)
 			if len(ended) == len(positions) {

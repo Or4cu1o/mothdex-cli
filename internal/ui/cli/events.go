@@ -13,6 +13,37 @@ import (
 	"unicode/utf16"
 )
 
+// Field order is for readers; consumers still use field names, as in the contract.
+type eventHeader struct {
+	SchemaVersion int    `json:"schema_version"`
+	Seq           int    `json:"seq"`
+	TS            string `json:"ts"`
+	Type          string `json:"type"`
+	Command       string `json:"command"`
+}
+
+// Flatten the variable fields after the ordered header while retaining one output Write per line.
+func encodeEventLine(header eventHeader, fields map[string]any) ([]byte, error) {
+	var head, body bytes.Buffer
+	enc := json.NewEncoder(&head)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(header); err != nil {
+		return nil, err
+	}
+	if len(fields) == 0 {
+		return head.Bytes(), nil
+	}
+	enc = json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(fields); err != nil {
+		return nil, err
+	}
+	head.Truncate(head.Len() - 2) // replace the header's closing brace and newline with the event fields
+	head.WriteByte(',')
+	head.Write(body.Bytes()[1:])
+	return head.Bytes(), nil
+}
+
 // eventStream owns framing and serialization. The production writer is os.Stdout (unbuffered);
 // injected buffered writers are flushed before the next line can be written.
 type eventStream struct {
@@ -41,16 +72,10 @@ func (s *eventStream) write(kind string, fields map[string]any) error {
 		return s.err
 	}
 	s.seq++
-	line := map[string]any{"schema_version": schemaVersion, "seq": s.seq, "ts": s.now().UTC().Format("2006-01-02T15:04:05.000Z"), "type": kind, "command": s.command}
-	for key, value := range fields {
-		line[key] = value
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	err := enc.Encode(line)
+	header := eventHeader{SchemaVersion: schemaVersion, Seq: s.seq, TS: s.now().UTC().Format("2006-01-02T15:04:05.000Z"), Type: kind, Command: s.command}
+	line, err := encodeEventLine(header, fields)
 	if err == nil {
-		data := escapeEventText(buf.String())
+		data := escapeEventText(string(line))
 		var n int
 		n, err = s.out.Write([]byte(data))
 		if err == nil && n != len(data) {
