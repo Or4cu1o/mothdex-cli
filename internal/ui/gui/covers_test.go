@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -23,5 +24,23 @@ func TestAnEntryWithNoCoverShowsThePlaceholder(t *testing.T) {
 	h.advance(coverRetryAfter + time.Second)
 	if n := svc.Count("cover:zelda-001"); n != 1 {
 		t.Errorf("%d requests: an entry with no cover is not asked again", n)
+	}
+}
+
+// Review R-193: a fetch cut off by the time limit answers nil, nil too, and the service does not remember it as
+// failed, so the cover is asked again later.
+func TestACoverCutOffByTheTimeLimitIsAskedAgain(t *testing.T) {
+	expired, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer cancel()
+	svc := zeldaService(1)
+	h := started(t, svc, 1280, 720, func(o *Options) { o.Context = expired }) // the parent of the cover request
+	searchFor(t, h, "zelda")
+	h.advance(300 * time.Millisecond)
+	if n := svc.Count("cover:zelda-001"); n != 1 {
+		t.Fatalf("%d requests before the wait, want 1", n)
+	}
+	h.advance(coverRetryAfter + time.Second)
+	if n := svc.Count("cover:zelda-001"); n != 2 {
+		t.Errorf("%d requests, want 2: a request that ran out of time is not the end of the cover", n)
 	}
 }

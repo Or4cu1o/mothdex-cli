@@ -83,16 +83,21 @@ type coverMsg struct {
 	err  error
 }
 
-// fetchCoverCmd gets and decodes one cover off the render thread.
-func fetchCoverCmd(svc Service, slug string) Cmd {
+// fetchCoverCmd gets and decodes one cover off the render thread. parent is the session context.
+func fetchCoverCmd(parent context.Context, svc Service, slug string) Cmd {
 	return func() Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), dbInfoTimeout)
+		ctx, cancel := context.WithTimeout(parent, dbInfoTimeout)
 		defer cancel()
 		r, contentType, err := svc.Cover(ctx, app.Ref{Slug: slug})
 		if err != nil {
 			return coverMsg{slug: slug, err: err}
 		}
-		if r == nil { // no cover: the entry has none, or the fetch was refused or failed, which the service does not retry
+		if r == nil { // no reader and no error (app.Service.Cover)
+			// A fetch cut off by the time limit answers this too, and the service does not remember it as failed, so it
+			// is asked again later. Otherwise there is no cover: the entry has none, or its fetch was refused or failed.
+			if err := ctx.Err(); err != nil {
+				return coverMsg{slug: slug, err: err}
+			}
 			return coverMsg{slug: slug, err: &app.Error{Code: app.CodeNotFound, Message: "the entry has no cover"}}
 		}
 		defer func() { _ = r.Close() }()
@@ -148,7 +153,7 @@ func (m Model) startCover(now time.Time) (Model, []Cmd) {
 		return m, nil
 	}
 	m.coverBusy = slug
-	return m, []Cmd{fetchCoverCmd(m.o.Service, slug)}
+	return m, []Cmd{fetchCoverCmd(m.o.Context, m.o.Service, slug)}
 }
 
 func (m Model) onCover(msg coverMsg, now time.Time) (Model, []Cmd) {
