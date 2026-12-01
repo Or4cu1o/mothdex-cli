@@ -85,7 +85,7 @@ func lockFile(dir string, create bool) (func(), error) {
 	return func() { _ = windows.UnlockFileEx(h, 0, 1, 0, &ov); _ = windows.CloseHandle(h) }, nil
 }
 func backup(path string) error              { return os.Rename(path, path+".old") }
-func replaceFile(staged, path string) error { return os.Rename(staged, path) }
+func replaceFile(staged, path string) error { return renameWithin(filepath.Dir(path), staged, path) }
 func restore(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		if _, e := regular(path + ".failed"); e == nil {

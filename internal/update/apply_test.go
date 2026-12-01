@@ -344,7 +344,10 @@ func TestInProgressKeepsPreviousVersion(t *testing.T) {
 
 func TestIncompleteRollbackRequiresReinstall(t *testing.T) {
 	u, s := fixture(t)
-	stage := t.TempDir()
+	stage, e := os.MkdirTemp(s.Dir, ".mothdex-update-") // Apply stages inside the install folder.
+	if e != nil {
+		t.Fatal(e)
+	}
 	path := filepath.Join(stage, binaryName(false))
 	//nolint:gosec // Executable probe fixture, never a downloaded or user-controlled program.
 	if err := os.WriteFile(path, probeFixture(t, "all"), 0700); err != nil {

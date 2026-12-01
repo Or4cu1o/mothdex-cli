@@ -98,12 +98,19 @@ func cleanupStage(path string, log *slog.Logger) {
 			return
 		}
 	}
+	parent, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		unlock()
+		return
+	}
+	defer func() { _ = parent.Close() }()
+	base := filepath.Base(path)
 	safe := true
 	for _, f := range files {
 		if f.Name() == ".mothdex-update.lock" {
 			continue
 		}
-		if err = os.Remove(filepath.Join(path, f.Name())); err != nil {
+		if err = parent.Remove(filepath.Join(base, f.Name())); err != nil {
 			safe = false
 			if log != nil {
 				log.Debug("update staging cleanup retained file", "file", f.Name())
@@ -112,10 +119,10 @@ func cleanupStage(path string, log *slog.Logger) {
 	}
 	unlock()
 	if safe {
-		if err = os.Remove(filepath.Join(path, ".mothdex-update.lock")); err != nil && !os.IsNotExist(err) {
+		if err = parent.Remove(filepath.Join(base, ".mothdex-update.lock")); err != nil && !os.IsNotExist(err) {
 			return
 		}
-		_ = os.Remove(path)
+		_ = parent.Remove(base)
 	}
 }
 

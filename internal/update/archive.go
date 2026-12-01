@@ -64,20 +64,10 @@ func binaryName(gui bool) string {
 	}
 	return name
 }
+
+// writeExclusive writes a fixed, validated member into a staging folder and leaves the mode to the creation.
 func writeExclusive(path string, b []byte, mode os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // path is a fixed validated member under private staging; O_EXCL refuses existing files.
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Sync()
-	}
-	ce := f.Close()
-	if err == nil {
-		err = ce
-	}
-	return err
+	return createNew(path, b, mode, false)
 }
 func verifyHash(b []byte, expected string) error {
 	sum := sha256.Sum256(b)
