@@ -249,17 +249,29 @@ func (p Profile) Refresh(ctx context.Context, h HTTPDoer) error     // never fat
     to that folder. But it can hijack a trusted entry that the user starts on purpose. Whether ROCKNIX's Samba share
     exposes `roms` writable by default is not verified (beta item B26). The binaries stay safe because `bin_dir` is not
     world-writable. On the FAT-family cards of `rocknix` and `muos`, the FAT warning applies. A muOS launcher **must**
-    be executable: after writing, the installer checks `[ -x ]`, and when the exec bit does not stick (exFAT mount
-    mask), or the card is mounted `noexec` (T-138b), it removes the file and skips the launcher with a warning. After
+    be executable. It is staged without `chmod`, like every file in these folders (T-140b). It is kept only when the
+    staged file passes `[ -x ]` (the mount gives new files the exec bit) and the card is not mounted `noexec`
+    (T-138b). Otherwise the staged file is removed, and the launcher is skipped with a warning. After
     writing a muOS launcher, a marked regular launcher on the other card is removed (T-138b).
 
 **Writes under an exception (T-140).** When `bin_dir` or the launcher dir is trusted only by an exception above,
 `install.sh` writes into it only this way: a random temporary name (the rules of the write procedure above), one write
 under `set -C` (a new folder is made with `mkdir`), **no `chmod`** (T-140b: on these filesystems the mount gives the
 mode), `mv -T -f` proven first in a private folder, and no write or check by path after the rename. The binaries, the
-licence notices, the install state and the launcher all follow it. There is no exec-bit probe there: a `noexec` mount
-is read from `/proc/self/mountinfo` (the `bin_dir` fallback applies), a staged binary or muOS launcher must come out
-executable, and the GUI is probed as usual. Without a working `mv -T` or a random source, the folder
+licence notices, the install state and the launcher all follow it. Nothing is executed to learn whether `bin_dir` can run programs:
+- a `noexec` mount is read from `/proc/self/mountinfo`;
+- then a **mode-only probe** runs: an empty `.mothdex-exec-test` is written by this procedure, checked with `-x` and
+  removed, with nothing chmodded or run.
+
+When the share gives no exec bit, the default `bin_dir` falls back to `$HOME/.local/bin` with a warning, and an
+explicit `--bin-dir` is refused with the reason. A folder already holding a final name in `bin_dir` (`mothdex`,
+`mothdex-gui`) is refused before anything is written. A staged binary or muOS launcher must come out executable, and
+the GUI is probed as usual.
+
+**One exception to "nothing by path after the rename":** after installing, `install.sh` checks the result by running
+`"$BIN_DIR/mothdex" --version` by path. This predates T-140. A writer of the folder could swap the binary between the
+rename and that run. This is within the accepted residual of the exception: whoever can write the folder can replace
+what is in it, and the binary runs at its next use anyway. Without a working `mv -T` or a random source, the folder
 is refused with that reason (the launcher is skipped). A folder is never created through a symbolic link held by a
 world-writable folder of a FAT or NTFS filesystem. Folders that pass the normal rule are written as before. The
 warning of the exception still applies: whoever can write the folder can replace what is in it.
