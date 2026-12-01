@@ -1,0 +1,10 @@
+#!/bin/sh
+# id stand-in: "id -u" answers FAKE_UID when it is set. Anything else is the real id.
+if [ -n "${FAKE_UID:-}" ] && [ "${1:-}" = -u ]; then
+  echo "$FAKE_UID"
+  exit 0
+fi
+for real in /usr/bin/id /bin/id; do
+  if [ -x "$real" ]; then exec "$real" "$@"; fi
+done
+exit 127

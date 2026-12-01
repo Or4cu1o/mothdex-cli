@@ -1,0 +1,10 @@
+#!/bin/sh
+# tr stand-in: when FAKE_SUFFIX is set, the filter of the random launcher name answers it. Anything else is the real tr.
+if [ -n "${FAKE_SUFFIX:-}" ] && [ "${1:-} ${2:-}" = "-dc abcdefghijklmnopqrstuvwxyz0123456789" ]; then
+  printf '%s' "$FAKE_SUFFIX"
+  exit 0
+fi
+for real in /usr/bin/tr /bin/tr; do
+  if [ -x "$real" ]; then exec "$real" "$@"; fi
+done
+exit 127

@@ -1,0 +1,69 @@
+# Contract: docs/contracts/cli/profiles.md sections 2 to 5. Unconfirmed on a device.
+# Source: T-136 research (2026-12-01). MustardOS/internal tag 2606.0_Andromeda @ db2a3bd08b718320e9f237ba3d8262373473f042
+# (os_release.sh, storage.sh, core.json friendly names, ext-general.sh) and MustardOS/frontend @ 876f00d5
+# (folder-name matching in common/content/core/common.c, union of usb/sdcard/mmc, live directory scan).
+# muOS folder names are free-form: any name in a system's `friendly` list (case-insensitive, " -_+" ignored) is
+# auto-assigned. The names below are all in that list and follow D18 where possible.
+# ROM root: SD2 (/mnt/sdcard/ROMS) when mounted, else SD1 (/mnt/mmc/ROMS), first any-probe wins (as PortMaster does).
+# Unmapped on purpose: arcade ids (D18), ids with no muOS system, pc (no Windows system), dsi (D18).
+schema: 1
+id: muos
+name: muOS
+os: linux
+priority: 90
+detect:
+  all:
+    - { os_release: { ID: muos }, verified: true }
+  any:
+    - { dir: /mnt/sdcard/ROMS, verified: true }
+    - { dir: /mnt/mmc/ROMS, verified: true }
+roms:
+  root: '${MATCH}'
+  root_verified: true
+  # the frontend shows the union of the cards: launcher folders are refused under all of them
+  scanned_roots: [/mnt/usb/ROMS, /mnt/sdcard/ROMS, /mnt/mmc/ROMS, /mnt/union/ROMS]   # /mnt/union is unverified
+  folders_verified: true
+  layout: per_system
+  unmapped: error
+  folders:
+    32x: sega32x
+    3do: 3do
+    3ds: 3ds
+    64dd: n64dd
+    a26: atari2600
+    a52: atari5200
+    a78: atari7800
+    cdi: cdi
+    cv: colecovision
+    dc: dreamcast
+    dos: dos
+    fds: fds
+    gb: gb
+    gba: gba
+    gbc: gbc
+    gg: gamegear
+    intv: intellivision
+    jag: atarijaguar
+    lynx: atarilynx
+    mac: macintosh
+    md: megadrive
+    n3ds: 3ds
+    n64: n64
+    nds: nds
+    nes: nes
+    ngcd: neogeocd
+    pc98: pc98
+    pcfx: pcfx
+    pmin: pokemini
+    ps1: psx
+    psp: psp
+    sat: saturn
+    scd: segacd
+    sms: mastersystem
+    snes: snes
+    tg16: pcengine
+    tgcd: pcenginecd
+    vb: virtualboy
+bin_dir: { path: /mnt/mmc/MUOS/application/Mothdex, verified: false }   # exFAT; exec bit from mount umask (inferred)
+launcher: { kind: sh, dir: '${MATCH}/Ports', verified: false }          # run directly ("$FILE"): needs shebang + exec bit
+refresh: { kind: none, verified: false }                                 # explorer re-reads dirs (source); live redraw unchecked

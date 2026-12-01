@@ -95,7 +95,7 @@ func safeArea(k string, ptr func(*Config) *string) setting {
 // percents are the safe-area insets the GUI accepts: 0 to 10 percent of the screen.
 var percents = []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
 
-var profileIDs = []string{"auto", "batocera", "emuelec", "recalbox", "lakka", "retrobat", "emudeck", "retrodeck", "generic"}
+var profileIDs = []string{"auto", "batocera", "emuelec", "recalbox", "lakka", "rocknix", "muos", "retrobat", "emudeck", "retrodeck", "generic"}
 
 func ttl(k string, def time.Duration, ptr func(*Config) *time.Duration) setting {
 	return duration(k, def, time.Second, 8760*hour, ptr)

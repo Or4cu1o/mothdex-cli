@@ -47,7 +47,7 @@ The installer takes the folder from the active profile's `launcher.dir` (profile
 | EmuELEC | `/storage/roms/ports_scripts` ✅ (not `roms/ports`, which holds PortMaster data) | `Mothdex.sh` | `emuelecRunApp.sh` (T1e #20) |
 | RetroBat | `<RetroBat>\roms\windows` ✅ | `Mothdex.bat` | the `windows` system (T1e #30) |
 | ROCKNIX | `/storage/roms/ports` ✅ (world-writable by design: profiles.md §4 named firmware directory) | `Mothdex.sh` | `runemu.sh`: `bash "<file>"` (T-136 R19) |
-| muOS | `${MATCH}/Ports` ⚠ (`/mnt/sdcard/ROMS/Ports` or `/mnt/mmc/ROMS/Ports`) | `Mothdex.sh` | `ext-general.sh`: `"$FILE"`, so the shebang and the exec bit are required (T-136 M22) |
+| muOS | `${MATCH}/Ports` ⚠ (`/mnt/sdcard/ROMS/Ports` or `/mnt/mmc/ROMS/Ports`; an existing folder in another case is reused) | `Mothdex.sh` | `ext-general.sh`: `"$FILE"`, so the shebang and the exec bit are required (T-136 M22) |
 
 The profile loader already refuses a ROM folder equal to a launcher folder (profiles.md §2, T-16 CR-2 and CR-3), so a
 download never lands where the frontend runs scripts. This contract does not change that rule.

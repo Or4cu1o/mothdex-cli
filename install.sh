@@ -1,5 +1,6 @@
 #!/bin/sh
-# Mothdex installer for Linux and macOS: Batocera, EmuELEC, Recalbox, Lakka, EmuDeck, RetroDECK and generic Linux.
+# Mothdex installer for Linux and macOS: Batocera, EmuELEC, Recalbox, Lakka, ROCKNIX, muOS, EmuDeck, RetroDECK and
+# generic Linux.
 # Windows and RetroBat use install.ps1.
 #
 # Run it in one line, or download it, read it and run it (README "Install"; docs/adr/ADR-0003-pipe-install.md says what
@@ -35,6 +36,13 @@ MARKER_V1="# mothdex-launcher v1"
 MARKER_V2="# mothdex-launcher v2"
 MARKER="# mothdex-launcher v3"
 LAUNCHER_NAME="Mothdex.sh"
+# The only world-writable launcher folder ever accepted (ROCKNIX creates it 0777 at every boot) and the two folders its
+# parent /storage/roms is a bind or an overlay of (profiles.md section 4, named firmware directory).
+ROCKNIX_ROMS=/storage/roms
+ROCKNIX_PORTS=/storage/roms/ports
+ROCKNIX_INTERNAL=/storage/games-internal/roms
+ROCKNIX_EXTERNAL=/storage/games-external/roms
+SUFFIX_LEN=16 # random part of the temporary launcher name on that path
 LICENSES_NAME="mothdex-licenses"
 # A THIRD_PARTY member must have a plain name (IC-4) and be one of the notices this installer ships; only those names are
 # ever removed from mothdex-licenses/ (IC-5), so a file of the user's in that folder is never deleted.
@@ -76,6 +84,7 @@ NEWGUI=""
 NEWLIC=""
 NEWSTATE=""
 NEWRC=""
+NEWPORT=""
 # shellcheck disable=SC2317,SC2329  # runs from the EXIT trap
 cleanup() {
   if [ -n "$NEWFILE" ]; then rm -f "$NEWFILE"; fi
@@ -83,6 +92,7 @@ cleanup() {
   if [ -n "$NEWLIC" ]; then remove_licenses "$NEWLIC" quiet; fi
   if [ -n "$NEWSTATE" ]; then rm -f "$NEWSTATE"; fi
   if [ -n "$NEWRC" ]; then rm -f "$NEWRC"; fi
+  if [ -n "$NEWPORT" ]; then rm -f "$NEWPORT" 2>/dev/null || :; fi
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
     rm -rf "$TMP"
   fi
@@ -94,7 +104,7 @@ Usage: sh install.sh [options]
 
   --version <vX.Y.Z>   install this release (default: the release this installer came with, else the latest
                        non-pre-release)
-  --profile <id>       batocera | emuelec | recalbox | lakka | emudeck | retrodeck | generic
+  --profile <id>       batocera | emuelec | recalbox | lakka | rocknix | muos | emudeck | retrodeck | generic
                        (default: detected from the system)
   --bin-dir <dir>      install the binary here instead of the profile's bin_dir
   --launcher           create the Port/launcher (the default; it is written only when the GUI is installed, because a
@@ -189,6 +199,13 @@ os_release_has() {
 
 rom_ok() { [ -d "$1" ] && [ -w "$1" ]; }
 
+# The ROM folder muOS lists first: SD2 when its folder exists, else SD1; "" when neither does.
+muos_roms() {
+  for d in /mnt/sdcard/ROMS /mnt/mmc/ROMS; do
+    if [ -d "$d" ]; then printf '%s' "$d"; return 0; fi
+  done
+}
+
 detect_profile() {
   if [ -f /usr/share/batocera/batocera.version ] && rom_ok /userdata/roms; then
     PROFILE=batocera
@@ -196,6 +213,10 @@ detect_profile() {
     PROFILE=emuelec
   elif { os_release_has NAME Lakka || os_release_has ID lakka; } && rom_ok /storage/roms; then
     PROFILE=lakka
+  elif os_release_has OS_NAME ROCKNIX && rom_ok "$ROCKNIX_ROMS"; then
+    PROFILE=rocknix
+  elif os_release_has ID muos && rom_ok "$(muos_roms)"; then
+    PROFILE=muos
   elif rom_ok /recalbox/share/roms; then
     PROFILE=recalbox
   else
@@ -219,6 +240,17 @@ detect_profile() {
   fi
 }
 
+# The Ports folder of a muOS ROM folder: an existing one in any spelling (muOS ignores case, an ext4 card does not), so
+# no second folder is made next to it; Ports otherwise.
+muos_ports() {
+  if [ ! -d "$1/Ports" ]; then
+    for d in "$1"/[Pp][Oo][Rr][Tt][Ss]; do
+      if [ -d "$d" ]; then printf '%s' "$d"; return 0; fi
+    done
+  fi
+  printf '%s/Ports' "$1"
+}
+
 # Sets BIN_DIR and LAUNCHER_DIR ("" = no launcher) for PROFILE.
 resolve_profile_dirs() {
   home_bin=""
@@ -229,6 +261,12 @@ resolve_profile_dirs() {
     emuelec) BIN_DIR=/storage/.local/bin; LAUNCHER_DIR=/storage/roms/ports_scripts ;;
     recalbox) BIN_DIR=/recalbox/share/system/bin ;;
     lakka) BIN_DIR=/storage/.local/bin ;;
+    rocknix) BIN_DIR=/storage/bin; LAUNCHER_DIR=$ROCKNIX_PORTS ;;
+    muos)
+      BIN_DIR=/mnt/mmc/MUOS/application/Mothdex
+      roms=$(muos_roms)
+      if [ -n "$roms" ]; then LAUNCHER_DIR=$(muos_ports "$roms"); fi
+      ;;
     emudeck | retrodeck | generic) BIN_DIR=$home_bin ;;
     retrobat) die "RetroBat is a Windows profile: use install.ps1" ;;
     *) die "unknown profile: $PROFILE" ;;
@@ -267,31 +305,46 @@ dir_safe() {
   return 0
 }
 
-# Filesystems without Unix permission bits: every directory looks world-writable there.
+# Filesystems without Unix permission bits: every directory looks world-writable there. $2 lists the accepted types.
 fat_fs() {
-  case $(stat -f -c %T -- "$1" 2>/dev/null) in
-    exfat | vfat | msdos | ntfs | ntfs3 | fuseblk) return 0 ;;
-  esac
-  return 1
+  fstype=$(stat -f -c %T -- "$1" 2>/dev/null) || return 1
+  case " $2 " in *" $fstype "*) [ -n "$fstype" ] ;; *) return 1 ;; esac
 }
 
-# The only exception to the world-writable refusal (TH-31): an appliance (Batocera or Recalbox) share partition,
-# as root, inside the profile's own tree, on a filesystem proven (not guessed from the mode) to have no permission
-# bits. Owner must still be root; symlinks are refused; unknown or failing detection keeps the refusal.
+# The FAT exception to the world-writable refusal (TH-31): an appliance share partition (Batocera, Recalbox, ROCKNIX,
+# muOS), as root, inside the profile's own tree, on a filesystem proven (not guessed from the mode) to have no
+# permission bits. Owner must still be root; symlinks are refused; unknown or failing detection keeps the refusal.
+# ROCKNIX and muOS must also be the running system (--profile alone is not enough), and only exFAT and FAT count there:
+# the NTFS family holds links, which a write by path would follow.
 fat_exception_ok() {
   [ "$(id -u)" -eq 0 ] || return 1
+  types="exfat vfat msdos ntfs ntfs3 fuseblk"
   case $PROFILE in
-    batocera) root=/userdata ;;
-    recalbox) root=/recalbox/share ;;
+    batocera) roots=/userdata ;;
+    recalbox) roots=/recalbox/share ;;
+    rocknix)
+      os_release_has OS_NAME ROCKNIX || return 1
+      roots=/storage
+      types="exfat vfat msdos"
+      ;;
+    muos)
+      os_release_has ID muos || return 1
+      roots="/mnt/mmc /mnt/sdcard"
+      types="exfat vfat msdos"
+      ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ] || return 1
   # the physical path (symlinked parents resolved) must be inside the profile tree
   real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
-  rootreal=$(cd -P -- "$root" 2>/dev/null && pwd -P) || return 1
-  case "$real/" in "$rootreal"/*) ;; *) return 1 ;; esac
+  inside=0
+  for root in $roots; do
+    rootreal=$(cd -P -- "$root" 2>/dev/null && pwd -P) || continue
+    case "$real/" in "$rootreal"/*) inside=1 ;; esac
+  done
+  [ "$inside" -eq 1 ] || return 1
   [ -n "$(find "$real" -maxdepth 0 -user 0 2>/dev/null)" ] || return 1
-  fat_fs "$real"
+  fat_fs "$real" "$types"
 }
 
 # dir_safe, or the exception above with a warning.
@@ -301,6 +354,77 @@ dir_trusted() {
   fstype=$(stat -f -c %T -- "$1" 2>/dev/null)
   warn "$1 is on $fstype, which has no file permissions; any process or SMB client that can write $1 can replace mothdex"
   return 0
+}
+
+# --- the ROCKNIX named firmware directory (profiles.md section 4) ------------------------------------------------
+
+# True when $1 is a real folder (no component of it a link) and neither it nor any ancestor can be written by others
+# without the sticky bit: they could swap a folder on the way.
+chain_safe() {
+  real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
+  [ "$real" = "$1" ] || return 1
+  anc=$1
+  while :; do
+    [ -z "$(find "$anc" -maxdepth 0 -perm -0002 ! -perm -1000 2>/dev/null)" ] || return 1
+    [ "$anc" != / ] || return 0
+    anc=$(dirname "$anc")
+  done
+}
+
+# /proc/self/mountinfo is only ever used to refuse: no path is derived from it. The entry of /storage/roms must exist,
+# parse, hold no escape and be one of the three known forms, compared as strings: a bind of games-internal/roms from the
+# filesystem of /storage, a bind of roms from the card at games-external, or an overlay of exactly the two fixed
+# folders. /storage/roms/ports must have no entry of its own.
+rocknix_mounts_ok() {
+  mounts=$(cat /proc/self/mountinfo 2>/dev/null) || return 1
+  printf '%s\n' "$mounts" | awk -v roms="$ROCKNIX_ROMS" -v ports="$ROCKNIX_PORTS" \
+    -v internal="$ROCKNIX_INTERNAL" -v external="$ROCKNIX_EXTERNAL" '
+    function parse(    i, sep) {
+      sep = 0
+      for (i = 7; i <= NF; i++) if ($i == "-") { sep = i; break }
+      if (!sep || NF != sep + 3 || index($0, "\\") || $3 !~ /^[0-9]+:[0-9]+$/) return 0
+      dev = $3; root = $4; type = $(sep + 1); super = $(sep + 3)
+      return 1
+    }
+    $5 == ports { bad = 1 }
+    $5 == "/storage" { if (parse() && root == "/") { sdev = dev; stype = type } else sdev = "" }
+    $5 == "/storage/games-external" { if (parse() && root == "/") { cdev = dev; ctype = type } else cdev = "" }
+    $5 == roms { n++; if (parse()) { d[n] = dev; r[n] = root; t[n] = type; o[n] = super } else bad = 1 }
+    END {
+      if (bad || !n) exit 1
+      for (i = 1; i <= n; i++) {
+        if (sdev != "" && d[i] == sdev && t[i] == stype && r[i] == "/games-internal/roms") continue
+        if (cdev != "" && d[i] == cdev && t[i] == ctype && r[i] == "/roms") continue
+        if (t[i] != "overlay" || r[i] != "/") exit 1
+        lower = ""; upper = ""; nl = 0; nu = 0
+        m = split(o[i], opt, ",")
+        for (j = 1; j <= m; j++) {
+          if (index(opt[j], "lowerdir") == 1) { nl++; lower = opt[j] }
+          if (index(opt[j], "upperdir") == 1) { nu++; upper = opt[j] }
+        }
+        if (nl != 1 || nu != 1) exit 1
+        if (!((lower == "lowerdir=" internal && upper == "upperdir=" external) ||
+          (lower == "lowerdir=" external && upper == "upperdir=" internal))) exit 1
+      }
+    }'
+}
+
+# The one world-writable folder accepted outside FAT: only for the launcher, only here, all conditions or none.
+named_dir_ok() {
+  [ "$PROFILE" = rocknix ] && os_release_has OS_NAME ROCKNIX || return 1
+  [ "$(id -u)" -eq 0 ] || return 1
+  [ "$1" = "$ROCKNIX_PORTS" ] && [ -d "$1" ] && [ ! -L "$1" ] || return 1
+  case $(stat -c '%u %a' -- "$1" 2>/dev/null) in '0 777' | '0 1777') ;; *) return 1 ;; esac
+  # the ancestors of the folder, and always the fixed sources (and theirs) when they exist
+  chain_safe "$(dirname "$1")" || return 1
+  for src in "$ROCKNIX_INTERNAL" "$ROCKNIX_EXTERNAL"; do
+    if [ -e "$src" ] || [ -L "$src" ]; then chain_safe "$src" || return 1; fi
+  done
+  # not a mount point of its own
+  pdev=$(stat -c %d -- "$1" 2>/dev/null) || return 1
+  rdev=$(stat -c %d -- "$ROCKNIX_ROMS" 2>/dev/null) || return 1
+  [ -n "$pdev" ] && [ "$pdev" = "$rdev" ] || return 1
+  rocknix_mounts_ok
 }
 
 # A bin_dir on NTFS/exFAT or a noexec mount cannot run the binary: prove it with a throwaway script.
@@ -695,8 +819,9 @@ remove_gui() {
   fi
 }
 
+# Only a regular file is ever opened: a link, a pipe or a folder never carries a marker.
 has_marker() {
-  [ ! -L "$1" ] && { grep -qxF "$MARKER" "$1" 2>/dev/null || grep -qxF "$MARKER_V2" "$1" 2>/dev/null || grep -qxF "$MARKER_V1" "$1" 2>/dev/null; }
+  [ -f "$1" ] && [ ! -L "$1" ] && { grep -qxF "$MARKER" "$1" 2>/dev/null || grep -qxF "$MARKER_V2" "$1" 2>/dev/null || grep -qxF "$MARKER_V1" "$1" 2>/dev/null; }
 }
 
 # D32 (PRT-G8): a Port has no terminal, so the launcher is written only when the GUI is installed and runs mothdex-gui and
@@ -723,17 +848,30 @@ decide_launcher() { # after the GUI outcome is known
 # Without the GUI, a launcher of ours would start nothing: it is removed, never anything without a marker (has_marker refuses
 # a symbolic link too). $1 says why.
 remove_launcher() {
-  [ -n "$LAUNCHER_DIR" ] || return 0
-  target="$LAUNCHER_DIR/$LAUNCHER_NAME"
+  for dir in $(launcher_dirs); do remove_launcher_in "$dir" "$1"; done
+}
+
+# The folders a launcher of this profile may be in: on muOS a card may have been added or removed since it was written.
+launcher_dirs() {
+  [ -n "$LAUNCHER_DIR" ] && printf '%s\n' "$LAUNCHER_DIR"
+  if [ "$PROFILE" = muos ]; then
+    for d in /mnt/sdcard/ROMS/[Pp][Oo][Rr][Tt][Ss] /mnt/mmc/ROMS/[Pp][Oo][Rr][Tt][Ss]; do
+      if [ -d "$d" ] && [ "$d" != "$LAUNCHER_DIR" ]; then printf '%s\n' "$d"; fi
+    done
+  fi
+}
+
+remove_launcher_in() { # folder, why
+  target="$1/$LAUNCHER_NAME"
   if [ ! -e "$target" ] && [ ! -L "$target" ]; then return 0; fi
   has_marker "$target" || return 0
-  # LAUNCHER_DIR is a constant of the profile (resolve_profile_dirs), never user input, and rm quotes the path: no path check here
+  # the folder is a constant of the profile (launcher_dirs), never user input, and rm quotes the path: no path check here
   if [ "$DRY_RUN" -eq 1 ]; then
-    say "Would remove $target ($1)"
+    say "Would remove $target ($2)"
   else
     rm -f "$target" || { warn "cannot remove $target: left in place"; FAILED=1; return 0; }
     LAUNCHER_REMOVED=1
-    say "Removed $target ($1)"
+    say "Removed $target ($2)"
   fi
 }
 
@@ -756,26 +894,116 @@ install_launcher() {
     mkdir -p "$LAUNCHER_DIR" || { warn "cannot create $LAUNCHER_DIR: launcher skipped"; return 0; }
   fi
   if ! dir_trusted "$LAUNCHER_DIR"; then
-    warn "$LAUNCHER_DIR is world-writable or owned by another user: launcher skipped (chmod 755 it to enable)"
+    if named_dir_ok "$LAUNCHER_DIR"; then
+      write_named_launcher "$target"
+    else
+      warn "$LAUNCHER_DIR is world-writable or owned by another user: launcher skipped (chmod 755 it to enable)"
+    fi
     return 0
   fi
   tmpl="$LAUNCHER_DIR/.$LAUNCHER_NAME.$$"
-  printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BIN_DIR" >"$tmpl" || {
+  launcher_text >"$tmpl" || {
     rm -f "$tmpl"
     warn "cannot write the launcher: skipped"
     return 0
   }
-  chmod 0755 "$tmpl"
+  case $PROFILE in
+    rocknix | muos) chmod 0755 "$tmpl" 2>/dev/null || : ;; # a card without permission bits may refuse chmod
+    *) chmod 0755 "$tmpl" ;;
+  esac
   mv -f "$tmpl" "$target"
+  # muOS runs the file directly: where the mount does not give it the exec bit, a launcher would only be a dead entry
+  if [ "$PROFILE" = muos ] && { [ ! -x "$target" ] || on_noexec_mount "$LAUNCHER_DIR"; }; then
+    rm -f "$target"
+    warn "$target cannot be made executable on this card: launcher skipped"
+    return 0
+  fi
+  launcher_done "$target"
+  if [ "$PROFILE" = muos ]; then remove_other_card_launchers; fi
+}
+
+# True when the mount holding folder $1 has the noexec option (root's -x test reads only the mode bits on busybox). An
+# unreadable mount table answers no.
+on_noexec_mount() {
+  real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
+  cat /proc/self/mountinfo 2>/dev/null | awk -v dir="$real/" '
+    { at = $5; if (at != "/") at = at "/"
+      if (index(dir, at) == 1 && length(at) >= best) { best = length(at); noexec = index("," $6 ",", ",noexec,") } }
+    END { exit !noexec }'
+}
+
+# The launcher an earlier install left on the other card (SD2 was added or removed since): marked ones only. Folders of
+# the same card are left alone: on exFAT another spelling is the folder just written.
+remove_other_card_launchers() {
+  for dir in $(launcher_dirs); do
+    case $dir in "${LAUNCHER_DIR%/*}"/*) continue ;; esac
+    remove_launcher_in "$dir" "the launcher is now in $LAUNCHER_DIR"
+  done
+}
+
+launcher_text() { printf '#!/bin/sh\n%s\nexec "%s/mothdex-gui"\n' "$MARKER" "$BIN_DIR"; }
+
+launcher_done() {
   LAUNCHER_WRITTEN=1
-  say "Launcher: $target (opt out with --no-launcher; --uninstall removes it)"
+  say "Launcher: $1 (opt out with --no-launcher; --uninstall removes it)"
+}
+
+# Sets SUFFIX to SUFFIX_LEN random characters of a-z 0-9, or fails. Never a PID, a time or a counter.
+random_suffix() {
+  SUFFIX=$(head -c 1024 /dev/urandom 2>/dev/null | LC_ALL=C tr -dc 'abcdefghijklmnopqrstuvwxyz0123456789' 2>/dev/null |
+    head -c "$SUFFIX_LEN") || SUFFIX=""
+  if ! valid_suffix "$SUFFIX"; then
+    name=$(mktemp -u "$TMP/XXXXXXXXXXXXXXXX" 2>/dev/null) || return 1
+    SUFFIX=$(printf '%s' "${name##*/}" | LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')
+  fi
+  valid_suffix "$SUFFIX"
+}
+
+valid_suffix() {
+  case $1 in '' | *[!abcdefghijklmnopqrstuvwxyz0123456789]*) return 1 ;; esac
+  [ "${#1}" -eq "$SUFFIX_LEN" ]
+}
+
+# mv -T (never move into a folder that took the target's name) is proven in our own temporary folder first.
+mv_t_works() {
+  mkdir "$TMP/mvt" "$TMP/mvt/d" && : >"$TMP/mvt/a" && mv -T -f "$TMP/mvt/a" "$TMP/mvt/b" 2>/dev/null &&
+    [ -f "$TMP/mvt/b" ] && ! mv -T -f "$TMP/mvt/b" "$TMP/mvt/d" 2>/dev/null
+}
+
+# The write into a folder anyone can write (profiles.md section 4, write procedure): an unpredictable name, one write
+# with noclobber, no chmod (ROCKNIX runs the file with bash), mv -T, and nothing by path after the rename. noclobber
+# only refuses an existing regular file, so it is the random name that protects against a planted link or pipe.
+write_named_launcher() { # target
+  if ! mv_t_works; then
+    warn "this system has no working mv -T: launcher skipped"
+    return 0
+  fi
+  if ! random_suffix; then
+    warn "no source of random names: launcher skipped"
+    return 0
+  fi
+  tmpl="$ROCKNIX_PORTS/.$LAUNCHER_NAME.$SUFFIX"
+  if [ -e "$tmpl" ] || [ -L "$tmpl" ]; then
+    warn "cannot write the launcher: skipped"
+    return 0
+  fi
+  NEWPORT=$tmpl
+  if (set -C; launcher_text >"$tmpl") 2>/dev/null && mv -T -f "$tmpl" "$1" 2>/dev/null; then
+    NEWPORT=""
+    warn "Any process, or a network share client, that can write $ROCKNIX_PORTS can replace $LAUNCHER_NAME, which EmulationStation runs as root."
+    launcher_done "$1"
+  else
+    rm -f "$tmpl" 2>/dev/null || :
+    NEWPORT=""
+    warn "cannot write the launcher: skipped"
+  fi
 }
 
 # IC-11 (TH-22): ask the frontend to reload its game list, only where the profile has a verified http_get refresh
 # (profiles/*.yaml). Literal loopback URL, no proxy, no redirect, 3 seconds, curl only, never fatal.
 refresh_frontend() {
   if [ "$LAUNCHER_WRITTEN" -ne 1 ] && [ "$LAUNCHER_REMOVED" -ne 1 ]; then return 0; fi
-  case $PROFILE in batocera | emuelec) ;; *) return 0 ;; esac
+  case $PROFILE in batocera | emuelec | rocknix) ;; *) return 0 ;; esac
   if command -v curl >/dev/null 2>&1 &&
     curl -q --noproxy '*' --max-redirs 0 --max-time 3 -fs -o /dev/null "$REFRESH_URL" 2>/dev/null; then
     say "Asked the frontend to reload its game list."
@@ -878,7 +1106,10 @@ write_state() {
   gui=false
   if [ "$GUI_INSTALLED" -eq 1 ]; then gui=true; fi
   launcher=""
-  if [ -n "$LAUNCHER_DIR" ] && has_marker "$LAUNCHER_DIR/$LAUNCHER_NAME"; then launcher="$LAUNCHER_DIR/$LAUNCHER_NAME"; fi
+  # a launcher this run wrote is recorded without being read again (see write_named_launcher)
+  if [ -n "$LAUNCHER_DIR" ] && { [ "$LAUNCHER_WRITTEN" -eq 1 ] || has_marker "$LAUNCHER_DIR/$LAUNCHER_NAME"; }; then
+    launcher="$LAUNCHER_DIR/$LAUNCHER_NAME"
+  fi
   alias_kind=""
   if [ -n "$ALIAS" ]; then alias_kind=symlink; fi
   tmps=$(mktemp "$BIN_DIR/$STATE_NAME.new.XXXXXX" 2>/dev/null) || {
@@ -1276,14 +1507,16 @@ do_uninstall() {
     fi
   fi
   remove_update_lock
-  launcher="$LAUNCHER_DIR/$LAUNCHER_NAME"
-  if [ -n "$LAUNCHER_DIR" ] && { [ -e "$launcher" ] || [ -L "$launcher" ]; }; then
-    if has_marker "$launcher"; then
-      if [ "$DRY_RUN" -eq 1 ]; then say "Would remove $launcher"; else rm -f "$launcher"; say "Removed $launcher"; fi
-    else
-      warn "keeping $launcher: it was not created by this installer"
+  for dir in $(launcher_dirs); do
+    launcher="$dir/$LAUNCHER_NAME"
+    if [ -e "$launcher" ] || [ -L "$launcher" ]; then
+      if has_marker "$launcher"; then
+        if [ "$DRY_RUN" -eq 1 ]; then say "Would remove $launcher"; else rm -f "$launcher"; say "Removed $launcher"; fi
+      else
+        warn "keeping $launcher: it was not created by this installer"
+      fi
     fi
-  fi
+  done
   if [ "$ST_PRESENT" -eq 1 ]; then
     if [ -n "$ST_ALIAS" ]; then
       if [ "$DRY_RUN" -eq 0 ]; then remove_alias "$ST_ALIAS"

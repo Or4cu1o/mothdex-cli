@@ -227,6 +227,7 @@ func (d detector) rootAndWarning(p Profile, res probeResult) (root, warn string)
 	launcherDir, _ := v.expand(p.Launcher.Dir)
 	probe := p
 	probe.Launcher.Dir, probe.ownRoot = launcherDir, own
+	probe.Roms.ScannedRoots, _ = expandRoots(v, p, nil) // build reports the warnings
 	if probe.IsLauncherPath(d.cfg.ROMRoot) {
 		return own, fmt.Sprintf("profile.rom_root %q is a launcher folder: ignored", d.cfg.ROMRoot)
 	}
@@ -260,6 +261,11 @@ func (d detector) build(p Profile, source string, res probeResult, warns []strin
 	resolved.ownRoot, _ = d.ownRoot(p, res)
 	resolved.BinDir.Path, warns = expandOrWarn(v, p.BinDir.Path, "bin_dir", p.ID, warns)
 	resolved.Launcher.Dir, warns = expandOrWarn(v, p.Launcher.Dir, "launcher.dir", p.ID, warns)
+	resolved.Roms.ScannedRoots, warns = expandRoots(v, p, warns)
+	if d.cfg.ROMRoot != "" && resolved.Roms.Root == d.cfg.ROMRoot {
+		// the accepted profile.rom_root is scanned too: the launcher-folder list applies under it
+		resolved.Roms.ScannedRoots = append(resolved.Roms.ScannedRoots, d.cfg.ROMRoot)
+	}
 	resolved.Roms.Folders, warns = d.mergeFolders(p, resolved.Launcher.Dir, warns)
 	if d.cfg.RefreshOff {
 		resolved.Hook = Hook{Kind: RefreshNone}
@@ -284,6 +290,19 @@ func expandOrWarn(v values, raw, field, id string, warns []string) (string, []st
 	out, err := v.expand(raw)
 	if err != nil {
 		return "", append(warns, fmt.Sprintf("profile %s: %s could not be resolved (%v)", id, field, err))
+	}
+	return out, warns
+}
+
+// expandRoots expands roms.scanned_roots, dropping (with a warning) the ones that cannot be resolved.
+func expandRoots(v values, p Profile, warns []string) ([]string, []string) {
+	var out []string
+	for _, raw := range p.Roms.ScannedRoots {
+		var root string
+		root, warns = expandOrWarn(v, raw, "roms.scanned_roots", p.ID, warns)
+		if root != "" {
+			out = append(out, root)
+		}
 	}
 	return out, warns
 }
@@ -332,17 +351,25 @@ func (d detector) unverified(p Profile, res probeResult) []string {
 	if p.ID == GenericID {
 		return out
 	}
+	// the folders of this system where they resolve, the profile's template otherwise
+	v := d.withMatch(res)
+	shown := func(raw string) string {
+		if path, err := v.expand(raw); err == nil {
+			return path
+		}
+		return raw
+	}
 	if !p.Roms.RootVerified && d.cfg.ROMRoot == "" {
-		out = append(out, "ROM root: "+p.Roms.Root)
+		out = append(out, "ROM root: "+shown(p.Roms.Root))
 	}
 	if !p.Roms.FoldersVerified && len(p.Roms.Folders) > 0 {
 		out = append(out, "folder names")
 	}
 	if p.BinDir.Path != "" && !p.BinDir.Verified {
-		out = append(out, "bin dir: "+p.BinDir.Path)
+		out = append(out, "bin dir: "+shown(p.BinDir.Path))
 	}
 	if p.Launcher.Kind != "none" && p.Launcher.Kind != "" && !p.Launcher.Verified {
-		out = append(out, "launcher: "+p.Launcher.Dir)
+		out = append(out, "launcher: "+shown(p.Launcher.Dir))
 	}
 	if (p.Hook.Kind == RefreshHTTPGet || p.Hook.Kind == RefreshManual) && !p.Hook.Verified && !d.cfg.RefreshOff {
 		out = append(out, "refresh hook: "+p.Hook.Kind)

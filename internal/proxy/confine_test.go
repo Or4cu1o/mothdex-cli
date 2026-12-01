@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -139,5 +140,61 @@ func TestConfinerSeesLaunchersThroughLinks(t *testing.T) {
 				t.Errorf("%s: %s must be refused as a launcher location, got %v", name, dest, err)
 			}
 		}
+	}
+}
+
+// A link into a launcher folder of any scanned root is refused in every spelling, also when that root is itself
+// reached through a link (profiles.md section 2).
+func TestConfinerRefusesLauncherSpellingsUnderScannedRoots(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory symlinks need privileges on Windows")
+	}
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	root, card := filepath.Join(base, "mmc"), filepath.Join(base, "card")
+	linkedCard := filepath.Join(base, "sdcard") // the scanned root, a link to the card
+	names := []string{"External-Ports", "A P P S", "Heroic", "m_player"}
+	for _, d := range []string{filepath.Join(root, "snes"), filepath.Join(card, "apps2")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(card, linkedCard); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range names {
+		for j, parent := range []string{root, card} {
+			if err := os.MkdirAll(filepath.Join(parent, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(parent, name), filepath.Join(base, fmt.Sprintf("link-%d-%d", i, j))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.Symlink(filepath.Join(card, "apps2"), filepath.Join(base, "near")); err != nil {
+		t.Fatal(err)
+	}
+	prof, _, err := library.Load([]byte("schema: 1\nid: test\nname: Test\nos: linux\nroms: { root: "+root+
+		", layout: per_system, scanned_roots: ["+linkedCard+"] }\n"), library.LoadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := library.Detect(library.Env{FS: os.DirFS(base), GOOS: "linux"}, []library.Profile{prof}, library.Config{ID: "test"})
+	rfs, err := OpenRootFS(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rfs.Close() })
+	c := &Confiner{FS: rfs, IsLauncher: info.Profile.IsLauncherPath, ScannedRoots: info.Profile.ScannedRoots()}
+	for i := range names {
+		for j := range 2 {
+			dest := filepath.Join(base, fmt.Sprintf("link-%d-%d", i, j))
+			if _, err := c.Resolve(dest); codeOf(err) != CodePathRejected {
+				t.Errorf("%s (to %s) must be refused, got %v", dest, names[i], err)
+			}
+		}
+	}
+	if _, err := c.Resolve(filepath.Join(base, "near")); err != nil {
+		t.Errorf("a near name must pass: %v", err)
 	}
 }

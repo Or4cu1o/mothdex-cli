@@ -44,7 +44,7 @@ func loadEmbedded(t *testing.T) []Profile {
 
 func TestEmbeddedProfilesAreValid(t *testing.T) {
 	list := loadEmbedded(t)
-	want := map[string]int{"batocera": 100, "emuelec": 90, "lakka": 90, "recalbox": 80, "retrobat": 80, "emudeck": 50, "retrodeck": 50, "generic": 0}
+	want := map[string]int{"batocera": 100, "emuelec": 90, "lakka": 90, "rocknix": 90, "muos": 90, "recalbox": 80, "retrobat": 80, "emudeck": 50, "retrodeck": 50, "generic": 0}
 	if len(list) != len(want) {
 		t.Fatalf("got %d profiles, want %d", len(list), len(want))
 	}
@@ -60,8 +60,13 @@ func TestEmbeddedFolderMaps(t *testing.T) {
 	for _, p := range loadEmbedded(t) {
 		byID[p.ID] = p
 	}
+	for id, want := range map[string]int{"rocknix": 45, "muos": 38} { // profiles.md section 5
+		if got := len(byID[id].Roms.Folders); got != want {
+			t.Errorf("%s: %d mapped ids, want %d", id, got, want)
+		}
+	}
 	// Names differing per frontend (T1e section 4): Mega CD is megacd on Batocera and RetroBat only.
-	for id, want := range map[string]string{"batocera": "megacd", "retrobat": "megacd", "emuelec": "segacd", "recalbox": "segacd", "emudeck": "segacd", "retrodeck": "segacd"} {
+	for id, want := range map[string]string{"batocera": "megacd", "retrobat": "megacd", "emuelec": "segacd", "recalbox": "segacd", "emudeck": "segacd", "retrodeck": "segacd", "rocknix": "segacd", "muos": "segacd"} {
 		if got := byID[id].Roms.Folders["scd"]; got != want {
 			t.Errorf("%s: scd -> %q, want %q", id, got, want)
 		}
@@ -117,13 +122,14 @@ func TestEmbeddedFolderNamesFromT15b(t *testing.T) {
 		{"emuelec", "dos", "pc"}, {"emuelec", "jag", "atarijaguar"}, {"emuelec", "ngcd", "neocd"},
 		{"emudeck", "gc", "gc"}, {"retrodeck", "cdi", "cdimono1"}, {"emudeck", "3ds", "n3ds"},
 		{"batocera", "gc", "gamecube"}, {"batocera", "n3ds", "3ds"}, {"retrobat", "64dd", "n64dd"},
-		{"recalbox", "64dd", "64dd"}, {"batocera", "tgcd", "pcenginecd"}, {"emuelec", "tg16", "pcengine"},
+		{"recalbox", "64dd", "64dd"}, {"rocknix", "ngcd", "neocd"}, {"muos", "ngcd", "neogeocd"},
+		{"rocknix", "cv", "coleco"}, {"muos", "mac", "macintosh"}, {"batocera", "tgcd", "pcenginecd"}, {"emuelec", "tg16", "pcengine"},
 	} {
 		if got := byID[tt.profile].Roms.Folders[tt.id]; got != tt.want {
 			t.Errorf("%s: %s -> %q, want %q", tt.profile, tt.id, got, tt.want)
 		}
 	}
-	for _, missing := range []struct{ profile, id string }{{"emuelec", "ps2"}, {"recalbox", "wiiu"}, {"batocera", "dsi"}} {
+	for _, missing := range []struct{ profile, id string }{{"emuelec", "ps2"}, {"recalbox", "wiiu"}, {"batocera", "dsi"}, {"rocknix", "dsi"}, {"muos", "gc"}, {"muos", "ps2"}} {
 		if _, ok := byID[missing.profile].Roms.Folders[missing.id]; ok {
 			t.Errorf("%s: %s has no system in that frontend and must be unmapped", missing.profile, missing.id)
 		}

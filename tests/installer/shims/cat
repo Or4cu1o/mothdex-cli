@@ -1,0 +1,9 @@
+#!/bin/sh
+# cat stand-in: /proc/self/mountinfo answers the file FAKE_MOUNTINFO when it is set; anything else is the real cat.
+if [ "${1:-}" = /proc/self/mountinfo ] && [ -n "${FAKE_MOUNTINFO:-}" ]; then
+  set -- "$FAKE_MOUNTINFO"
+fi
+for real in /bin/cat /usr/bin/cat; do
+  if [ -x "$real" ]; then exec "$real" "$@"; fi
+done
+exit 127

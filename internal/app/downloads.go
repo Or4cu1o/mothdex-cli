@@ -383,12 +383,14 @@ func (d *downloads) confiner(dest *proxy.RootFS) *proxy.Confiner {
 	if prof.Profile.Launcher.Dir != "" {
 		launchers = append(launchers, prof.Profile.Launcher.Dir)
 	}
-	for _, f := range config.LauncherFolders() {
-		if prof.RomRoot != "" {
-			launchers = append(launchers, filepath.Join(prof.RomRoot, f))
+	roots := prof.Profile.ScannedRoots() // the profile's root, scanned_roots and an accepted profile.rom_root
+	for _, root := range roots {
+		for _, f := range config.LauncherFolders() {
+			launchers = append(launchers, filepath.Join(root, f))
 		}
 	}
-	return &proxy.Confiner{FS: dest, IsLauncher: prof.Profile.IsLauncherPath, LauncherPaths: launchers, AllowExecutable: d.env.Download.AllowExecutable}
+	return &proxy.Confiner{FS: dest, IsLauncher: prof.Profile.IsLauncherPath, LauncherPaths: launchers,
+		ScannedRoots: roots, AllowExecutable: d.env.Download.AllowExecutable}
 }
 
 func (d *downloads) build(root string, known map[string]bool) (*proxy.Downloader, []io.Closer, error) {
